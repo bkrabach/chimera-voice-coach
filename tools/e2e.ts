@@ -10,6 +10,11 @@ const url = process.argv[2] ?? "http://127.0.0.1:5318/";
 const outDir = process.argv[3] ?? "out/e2e";
 mkdirSync(outDir, { recursive: true });
 
+// A site with no isolator (GitHub Pages, any static host) answers Analyze's question "is there
+// one?" (/api/separate) with a 404, and the browser logs that as an error. It is how the app
+// learns to turn the full-track switch off, not a fault: the pages that open Analyze let it by.
+const noIsolator = (m: { location(): { url: string } }) => m.location().url.endsWith("/api/separate");
+
 const browser = await chromium.launch({
   headless: true,
   // a Chromium already on this machine, when Playwright's own revision is not installed
@@ -569,7 +574,7 @@ await run({ width: 390, height: 844 }, "mobile");
 // the list, with no file to choose (a song used to need its file, and its analysis, every time)
 {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  page.on("console", (m) => m.type() === "error" && errors.push(`[kept] ${m.text()}`));
+  page.on("console", (m) => m.type() === "error" && !noIsolator(m) && errors.push(`[kept] ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`[kept] pageerror: ${e.message}`));
   await page.goto(url, { waitUntil: "networkidle" });
   if (await page.getByRole("radio", { name: "Bestiary" }).count()) errors.push("[kept] the Bestiary tab is offered");
@@ -626,7 +631,7 @@ await run({ width: 390, height: 844 }, "mobile");
 // "Reading the file" for ever. The file must open anyway, and the next tap (Play) start the sound.
 {
   const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
-  page.on("console", (m) => m.type() === "error" && errors.push(`[no-tap] ${m.text()}`));
+  page.on("console", (m) => m.type() === "error" && !noIsolator(m) && errors.push(`[no-tap] ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`[no-tap] pageerror: ${e.message}`));
   // this Chromium starts audio freely: make it start only within a second of a real tap
   await page.addInitScript(() => {
@@ -688,7 +693,7 @@ await run({ width: 390, height: 844 }, "mobile");
 // must cover it
 {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  page.on("console", (m) => m.type() === "error" && errors.push(`[follow] ${m.text()}`));
+  page.on("console", (m) => m.type() === "error" && !noIsolator(m) && errors.push(`[follow] ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`[follow] pageerror: ${e.message}`));
   await page.goto(url, { waitUntil: "networkidle" });
   await page.getByRole("radio", { name: "Analyze" }).click();
@@ -719,7 +724,7 @@ await run({ width: 390, height: 844 }, "mobile");
 // not go below nothing, nor be read beyond 0.4 s, and such a device stayed out of time for good.
 {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  page.on("console", (m) => m.type() === "error" && errors.push(`[follow-late] ${m.text()}`));
+  page.on("console", (m) => m.type() === "error" && !noIsolator(m) && errors.push(`[follow-late] ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`[follow-late] pageerror: ${e.message}`));
   await page.addInitScript(() => {
     const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime")!;
