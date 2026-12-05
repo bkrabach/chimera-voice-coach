@@ -32,7 +32,10 @@ what the fork adds.
   the grit and the level; click to move, drag to loop a phrase, slow it to 75 or 50 % at pitch,
   and fade between the recording and the synthesizer singing what was measured. **Demo** analyses
   the synthesizer singing Coach's own takes, whose settings are known, so the lanes can be read
-  against the truth first.
+  against the truth first. A song you have opened is **kept in the browser** (its sound, its
+  isolated vocal and what was read from it; up to 20), so it opens again from a list at once,
+  with no file to choose and nothing to isolate or analyse again. **Forget** drops one. It stays
+  on your device.
 - **Full tracks**: with **Full track** on, the vocal is isolated from the band first by
   [Demucs](https://github.com/facebookresearch/demucs), run locally by the dev server. It needs a
   one-time `bun run setup:separate` (PyTorch and Demucs into `tools/separate/.venv`: 5.3 GB on a

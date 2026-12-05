@@ -80,6 +80,10 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
   room (`AudioEngine.setRoom`); 0.45 s after a take, when the microphone starts, its tail is
   65 dB under the voice. A longer room (`ROOM.rt`) or more of it (`ROOM_SEND`) must be measured
   again, or the microphone hears the room as the singer.
+- **A kept analysis carries its version.** Songs opened in Analyze are kept in the browser with
+  what was read from them (`src/analyze/library.ts`). After changing `VoiceTrack` or what
+  `analyze()` reads into it, raise `TRACK_VERSION`: a song kept under an older number is analysed
+  again from its kept sound instead of showing readings the app no longer makes.
 - **Labels are thickened.** The display face (Hershey) draws hairlines that anti-alias to a dim
   grey at label sizes whatever their colour: `.app` in `styles.css` strokes all text in its own
   colour and `label()` in `render/vector.ts` does the same on the canvases. A rule that sets

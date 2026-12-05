@@ -564,8 +564,65 @@ async function grabTongueFirst(page: Page, tag: string) {
 
 await run({ width: 1440, height: 980 }, "desktop");
 await run({ width: 390, height: 844 }, "mobile");
+// Coach's key is chosen from a menu of every note in range (it was a semitone at a time), and the
+// app offers no Bestiary. Analyze keeps a song it has opened: after a reload it opens again from
+// the list, with no file to choose (a song used to need its file, and its analysis, every time)
+{
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.on("console", (m) => m.type() === "error" && errors.push(`[kept] ${m.text()}`));
+  page.on("pageerror", (e) => errors.push(`[kept] pageerror: ${e.message}`));
+  await page.goto(url, { waitUntil: "networkidle" });
+  if (await page.getByRole("radio", { name: "Bestiary" }).count()) errors.push("[kept] the Bestiary tab is offered");
+  const key = page.getByRole("combobox", { name: /^Key/ });
+  const notes = await key.locator("option").allTextContents();
+  await key.selectOption("5");
+  const chosen = await key.evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.textContent ?? "");
+  logs.push(`[kept] key menu: ${notes.length} notes from ${notes[notes.length - 1]} to ${notes[0]}, chose "${chosen}"`);
+  if (notes.length !== 25 || chosen !== notes[7]) errors.push(`[kept] the key menu did not offer 25 notes and take the fifth above home (${notes.length} notes, chose "${chosen}")`);
+  await key.selectOption("0");
+  // two seconds of a voice-like tone, as a WAV file
+  const fs = 16000, n = fs * 2, wav = Buffer.alloc(44 + n * 2);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + n * 2, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(fs, 24);
+  wav.writeUInt32LE(fs * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) {
+    let v = 0;
+    for (let h = 1; h <= 12; h++) v += Math.sin((2 * Math.PI * 220 * h * i) / fs) / h;
+    wav.writeInt16LE(Math.round(6000 * v), 44 + i * 2);
+  }
+  const shown = () => page.waitForFunction(() => document.querySelector(".s-time .screen-title")?.textContent?.trim() === "Recording", undefined, { timeout: 60000 });
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.locator("input.an-file").first().setInputFiles({ name: "e2e-tone.wav", mimeType: "audio/wav", buffer: wav });
+  await shown();
+  await page.waitForTimeout(800);
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  const kept = page.locator(".an-saved .an-saved-open");
+  await kept.first().waitFor({ timeout: 5000 }).catch(() => {});
+  const names = await kept.allTextContents();
+  logs.push(`[kept] songs kept after a reload: ${JSON.stringify(names)}`);
+  if (!names.some((t) => t.includes("e2e-tone.wav"))) errors.push(`[kept] the opened song was not kept across a reload (${JSON.stringify(names)})`);
+  else {
+    await kept.first().click();
+    await shown();
+    await page.getByRole("button", { name: "Forget", exact: true }).first().click();
+    await page.waitForTimeout(500);
+    if (await page.locator(".an-saved-menu").count()) errors.push("[kept] Forget left the song among the saved songs");
+  }
+  await page.close();
+}
+
 await browser.close();
 console.log("console errors:", errors.length ? "\n" + errors.join("\n") : "none");
-console.log(logs.filter((l) => /load|rate|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video/i.test(l)).slice(0, 52).join("\n"));
+console.log(logs.filter((l) => /load|rate|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video|kept|no-tap|follow/i.test(l)).slice(0, 52).join("\n"));
 // a run that collected errors fails, so CI and agents can't read it as a pass
 if (errors.length) process.exit(1);

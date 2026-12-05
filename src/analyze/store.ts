@@ -12,6 +12,7 @@ import { DEFAULT_SOURCE, type HumanArtic, type VoiceSource } from "../wasm/engin
 import { KIND, type VoiceTrack } from "./analyze.ts";
 import type { Mark } from "./demo.ts";
 import { askWorker, nextId } from "./client.ts";
+import { forgetSong, listSongs, loadSong, saveSong, songId, touchSong, TRACK_VERSION, type SavedSong, type SavedTrack } from "./library.ts";
 
 export type Status = "empty" | "working" | "ready" | "error";
 
@@ -35,7 +36,17 @@ interface AnalyzeState {
   hasFull: boolean;
   /** can full tracks be split here (the local helper is running)? null until asked */
   canIsolate: boolean | null;
+  /** the songs kept in this browser, most recently opened first (library.ts) */
+  saved: SavedSong[];
+  /** the kept song that is open now, if the one open is kept */
+  savedId: string | null;
+  /** why the open song could not be kept (no storage, or it is full) */
+  keepError: string | null;
   open: (file: File, isolate: boolean) => Promise<void>;
+  /** open a kept song again: no file to choose, no isolating, and no analysing if what is kept still fits */
+  reopen: (id: string) => Promise<void>;
+  forget: (id: string) => Promise<void>;
+  refreshSaved: () => Promise<void>;
   demo: () => Promise<void>;
   toggle: () => void;
   seek: (t: number) => void;
@@ -55,6 +66,8 @@ let samples: { x: Float32Array; fs: number } | null = null;
 let trackBody: BodyMix | null = null;
 /** the level the recording's louder singing reaches (dB) */
 let loud = -20;
+/** the open song as the library knows it (null for the demo) */
+let song: { key: string; name: string } | null = null;
 
 interface Player {
   el: HTMLAudioElement;
@@ -147,6 +160,52 @@ function setTrack(track: VoiceTrack, body: BodyMix): void {
 
 const fail = (e: unknown) => useAnalyze.setState({ status: "error", error: e instanceof Error ? e.message : String(e), playing: false });
 
+/** Keep the open song's analysis in the library, and its sound too the first time (`audio`). */
+async function keep(track: VoiceTrack, body: BodyMix, audio: { vocal: Blob; full: Blob | null } | null): Promise<void> {
+  const it = song;
+  if (!it) return;
+  try {
+    await saveSong(it.name, { id: it.key, track, body, version: TRACK_VERSION }, audio && { id: it.key, ...audio });
+    const saved = await listSongs();
+    if (song === it) useAnalyze.setState({ saved, savedId: it.key, keepError: null });
+    else useAnalyze.setState({ saved });
+  } catch (e) {
+    if (song === it) useAnalyze.setState({ savedId: null, keepError: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/**
+ * Show a song: decode its vocal, make its players, and analyse it, or take the analysis that was
+ * kept if it was made by this version for the body shown. Then keep what is new.
+ */
+async function present(id: number, vocal: Blob, full: Blob | null, kept: SavedTrack | null, isKept: boolean): Promise<void> {
+  useAnalyze.setState({ stage: "Decoding", progress: 0 });
+  const audio = await engine.ctx!.decodeAudioData(await vocal.arrayBuffer());
+  const x = new Float32Array(audio.length);
+  for (let c = 0; c < audio.numberOfChannels; c++) {
+    const ch = audio.getChannelData(c);
+    for (let i = 0; i < x.length; i++) x[i] += ch[i] / audio.numberOfChannels;
+  }
+  if (id !== request) return;
+  samples = { x, fs: audio.sampleRate };
+  disposePlayers();
+  players.vocal = makePlayer(vocal);
+  players.full = full ? makePlayer(full) : null;
+  useAnalyze.setState({ hasFull: !!full, heard: "vocal" });
+  applyMix();
+  const body = useStore.getState().body;
+  const fits = !!kept && kept.version === TRACK_VERSION && sameBody(kept.body, body);
+  const track = fits ? kept.track : (await askWorker({ type: "analyze", id, samples: x.slice(), sampleRate: audio.sampleRate, body }, [], stageOf(id))).track;
+  if (id !== request) return;
+  setTrack(track, body);
+  if (fits) {
+    // nothing new to write: it only moves to the top of the list
+    const it = song, line = useAnalyze.getState().saved.find((k) => k.id === it?.key);
+    useAnalyze.setState({ savedId: it?.key ?? null, keepError: null });
+    if (line) void touchSong(line).then(listSongs).then((saved) => useAnalyze.setState({ saved }), () => {});
+  } else void keep(track, body, isKept ? null : { vocal, full });
+}
+
 // ------------------------------------------------------------------ driving the engine
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -238,6 +297,7 @@ export function enterAnalyze(): void {
   applyMix();
   raf = requestAnimationFrame(drive);
   void useAnalyze.getState().checkIsolate();
+  void useAnalyze.getState().refreshSaved();
 }
 
 /** Leaving Analyze: silence, and the other tabs get their voice back. */
@@ -263,7 +323,10 @@ export async function rematch(): Promise<void> {
   current()?.el.pause();
   try {
     const r = await askWorker({ type: "analyze", id, samples: samples.x.slice(), sampleRate: samples.fs, body }, [], stageOf(id));
-    if (id === request) setTrack(r.track, body);
+    if (id !== request) return;
+    setTrack(r.track, body);
+    // a kept song is kept as it was last seen: its sound is there already
+    if (useAnalyze.getState().savedId) void keep(r.track, body, null);
   } catch (e) {
     if (id === request) fail(e);
   }
@@ -286,6 +349,34 @@ export const useAnalyze = create<AnalyzeState>((set, get) => ({
   heard: "vocal",
   hasFull: false,
   canIsolate: null,
+  saved: [],
+  savedId: null,
+  keepError: null,
+  refreshSaved: async () => set({ saved: await listSongs() }),
+  forget: async (id) => {
+    await forgetSong(id).catch(() => {});
+    set({ saved: await listSongs(), ...(get().savedId === id ? { savedId: null } : {}) });
+  },
+  reopen: async (key) => {
+    const id = (request = nextId());
+    current()?.el.pause();
+    const line = get().saved.find((k) => k.id === key);
+    set({ status: "working", stage: "Opening the saved song", progress: 0, error: null, name: line?.name ?? "Saved song", playing: false, loop: null, marks: [], track: null, savedId: null, keepError: null });
+    try {
+      await useStore.getState().start();
+      if (!useStore.getState().started || !engine.ctx) throw new Error(useStore.getState().startError ?? "the audio could not start");
+      const kept = await loadSong(key);
+      if (id !== request) return;
+      if (!kept) {
+        set({ saved: await listSongs() });
+        throw new Error("that song is no longer kept in this browser: open its file again");
+      }
+      song = { key, name: line?.name ?? "Saved song" };
+      await present(id, kept.audio.vocal, kept.audio.full, kept.track, true);
+    } catch (e) {
+      if (id === request) fail(e);
+    }
+  },
   checkIsolate: async () => {
     try {
       const r = await fetch("/api/separate");
@@ -298,10 +389,16 @@ export const useAnalyze = create<AnalyzeState>((set, get) => ({
   open: async (file, isolate) => {
     const id = (request = nextId());
     current()?.el.pause();
-    set({ status: "working", stage: "Reading the file", progress: 0, error: null, name: file.name, playing: false, loop: null, marks: [], track: null });
+    set({ status: "working", stage: "Reading the file", progress: 0, error: null, name: file.name, playing: false, loop: null, marks: [], track: null, savedId: null, keepError: null });
     try {
       await useStore.getState().start();
       if (!useStore.getState().started || !engine.ctx) throw new Error(useStore.getState().startError ?? "the audio could not start");
+      // the same file opened the same way before: what was kept of it, without isolating it again
+      const key = songId(file, isolate);
+      const kept = await loadSong(key).catch(() => null);
+      if (id !== request) return;
+      song = { key, name: file.name };
+      if (kept) return await present(id, kept.audio.vocal, kept.audio.full, kept.track, true);
       let vocal: Blob = file;
       if (isolate) {
         set({ stage: "Isolating the vocal from the track (a minute or two)", progress: 0 });
@@ -318,23 +415,7 @@ export const useAnalyze = create<AnalyzeState>((set, get) => ({
         vocal = await res.blob();
       }
       if (id !== request) return;
-      set({ stage: "Decoding", progress: 0 });
-      const audio = await engine.ctx.decodeAudioData(await vocal.arrayBuffer());
-      const x = new Float32Array(audio.length);
-      for (let c = 0; c < audio.numberOfChannels; c++) {
-        const ch = audio.getChannelData(c);
-        for (let i = 0; i < x.length; i++) x[i] += ch[i] / audio.numberOfChannels;
-      }
-      if (id !== request) return;
-      samples = { x, fs: audio.sampleRate };
-      disposePlayers();
-      players.vocal = makePlayer(vocal);
-      players.full = isolate ? makePlayer(file) : null;
-      set({ hasFull: isolate, heard: "vocal" });
-      applyMix();
-      const body = useStore.getState().body;
-      const r = await askWorker({ type: "analyze", id, samples: x.slice(), sampleRate: audio.sampleRate, body }, [], stageOf(id));
-      if (id === request) setTrack(r.track, body);
+      await present(id, vocal, isolate ? file : null, null, false);
     } catch (e) {
       if (id === request) fail(e);
     }
@@ -342,7 +423,8 @@ export const useAnalyze = create<AnalyzeState>((set, get) => ({
   demo: async () => {
     const id = (request = nextId());
     current()?.el.pause();
-    set({ status: "working", stage: "Singing the demo", progress: 0, error: null, name: "Demo: the synthesizer sings Coach's takes", playing: false, loop: null, marks: [], track: null });
+    song = null;
+    set({ status: "working", stage: "Singing the demo", progress: 0, error: null, name: "Demo: the synthesizer sings Coach's takes", playing: false, loop: null, marks: [], track: null, savedId: null, keepError: null });
     try {
       await useStore.getState().start();
       if (!useStore.getState().started || !engine.ctx) throw new Error(useStore.getState().startError ?? "the audio could not start");

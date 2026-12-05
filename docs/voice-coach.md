@@ -177,6 +177,24 @@ While a recording plays, `store.ts` sends the engine the posture and a source th
 same on the scales (`articAt`, `sourceAt`), so the head, the folds and the spectrum are the
 engine's own, and its voice can be faded in against the recording.
 
+### Songs kept in the browser
+
+Opening a song costs time: choosing the file, isolating the vocal from a full track (a minute or
+two on a CPU), analysing it. So a song that has been opened is kept (`src/analyze/library.ts`),
+in the browser's own storage for the site (IndexedDB) on that device: its sound (the vocal, and
+the full track if the vocal was isolated from one), and what was read from it. Three stores, so
+listing the songs does not read their sound and a new analysis does not write the sound again.
+
+- Reopening one (the **Saved songs** menu, or the list on the empty screen) decodes the kept
+  vocal and shows the kept analysis: a 41 s recording is ready in 0.2 s, against 1.1 s to read
+  and analyse it afresh, and a full track skips the isolator altogether.
+- Choosing the same file again (same name, size, date and Full-track switch) opens what is kept.
+- The analysis is kept with the body it was matched against and `TRACK_VERSION`. A kept song
+  opened under another body, or kept by an older version of the analysis, is analysed again from
+  its kept sound, and that is kept in its place.
+- Up to 20 songs; opening another drops the one opened longest ago. **Forget** drops one. If the
+  storage is full or missing the song still opens, and its title says it was not kept.
+
 ### Known limits
 
 See [validation.md](validation.md) for the numbers. In short:

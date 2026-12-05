@@ -8,7 +8,7 @@ import type { PartId, ZoneId } from "../../coach/types.ts";
 import { V } from "../colors.ts";
 import { ActionBar, PrimaryButton } from "./ActionBar.tsx";
 import type { InfoFn, OverlayFn, SlotsFn } from "./AnatomyView.tsx";
-import { Segmented } from "./Controls.tsx";
+import { Menu, Segmented } from "./Controls.tsx";
 import { Chip, Screen } from "./Screen.tsx";
 import { SpectrumView } from "./SpectrumView.tsx";
 import { Stroboscope } from "./Stroboscope.tsx";
@@ -172,6 +172,40 @@ function OpenButton(props: { isolate: boolean; label?: string; primary?: boolean
   );
 }
 
+/** a length as m:ss */
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+/** a kept song as one line of a menu */
+const songLine = (s: { name: string; seconds: number; isolated: boolean }) => `${s.name.length > 34 ? `${s.name.slice(0, 33)}…` : s.name}  ${clock(s.seconds)}${s.isolated ? "  full track" : ""}`;
+
+/** The songs kept in this browser, as a list to reopen one from or forget one. */
+function SavedSongs() {
+  const saved = useAnalyze((s) => s.saved);
+  const { reopen, forget } = useAnalyze.getState();
+  if (!saved.length) return null;
+  return (
+    <div className="an-saved">
+      <h4>Songs you have opened</h4>
+      <ul>
+        {saved.map((s) => (
+          <li key={s.id}>
+            <button type="button" className="an-saved-open" onClick={() => void reopen(s.id)} title="Open it again as it was: no file to choose, nothing to isolate or analyse again">
+              <b>{s.name}</b>
+              <i>
+                {clock(s.seconds)}
+                {s.isolated ? " · full track" : ""} · {Math.max(1, Math.round(s.bytes / 1e6))} MB
+              </i>
+            </button>
+            <Chip toggle={false} onClick={() => void forget(s.id)} aria-label={`Forget ${s.name}`} title="Stop keeping this song in this browser">
+              Forget
+            </Chip>
+          </li>
+        ))}
+      </ul>
+      <p className="an-note-small">Kept in this browser on this device only, so they open again without the file. Up to 20; the one opened longest ago goes first.</p>
+    </div>
+  );
+}
+
 function AnalyzeActions(props: { isolate: boolean; setIsolate: (v: boolean) => void }) {
   const status = useAnalyze((s) => s.status);
   const playing = useAnalyze((s) => s.playing);
@@ -180,11 +214,18 @@ function AnalyzeActions(props: { isolate: boolean; setIsolate: (v: boolean) => v
   const heard = useAnalyze((s) => s.heard);
   const hasFull = useAnalyze((s) => s.hasFull);
   const canIsolate = useAnalyze((s) => s.canIsolate);
-  const { toggle, setRate, setMix, setHeard } = useAnalyze.getState();
+  const saved = useAnalyze((s) => s.saved);
+  const savedId = useAnalyze((s) => s.savedId);
+  const { toggle, setRate, setMix, setHeard, reopen } = useAnalyze.getState();
   return (
     <ActionBar label="Recording" onSpace={toggle}>
       <PrimaryButton label="Play" playing={playing} busy={status === "working" ? "Working…" : null} onClick={toggle} title="Play the recording (Space)" />
       <OpenButton isolate={props.isolate} />
+      {saved.length > 0 && (
+        <span className="an-saved-menu" title="Songs you have opened before, kept in this browser: choose one to open it again as it was">
+          <Menu label="Saved songs" icon="note" value={savedId ?? ""} options={[{ value: "", label: "Saved songs", disabled: true }, ...saved.map((s) => ({ value: s.id, label: songLine(s) }))]} onChange={(v) => v && void reopen(v)} />
+        </span>
+      )}
       <Chip
         on={props.isolate}
         disabled={canIsolate === false}
@@ -238,6 +279,7 @@ function Placeholder(props: { isolate: boolean }) {
           Or try the demo
         </Chip>
       </div>
+      <SavedSongs />
       <p className="an-note-small">Nothing leaves this computer. Measured from the sound: pitch, vibrato, the vowel's resonances, and four scales (drive, ring, air, grit) set on recordings of singers whose technique is known. Drawn, not measured: the tongue, jaw and lips are a shape that would give those resonances, not an X-ray, and the folds are the model's. Consonants are not followed.</p>
     </div>
   );
@@ -249,6 +291,8 @@ export function AnalyzeRight() {
   const name = useAnalyze((s) => s.name);
   const loop = useAnalyze((s) => s.loop);
   const track = useAnalyze((s) => s.track);
+  const savedId = useAnalyze((s) => s.savedId);
+  const keepError = useAnalyze((s) => s.keepError);
   const [isolate, setIsolate] = useState(false);
   const view = useRef<TimelineView>({ span: 14, t0: 0 });
   const body = useStore((s) => s.body);
@@ -287,13 +331,18 @@ export function AnalyzeRight() {
       <Screen
         className="s-time"
         title={ready ? "Recording" : "Analyze"}
-        sub={ready ? (name ?? "") : "A recording, seen"}
+        sub={ready ? `${name ?? ""}${keepError ? ` (not kept: ${keepError})` : ""}` : "A recording, seen"}
         tools={
           ready ? (
             <>
               {loop && (
                 <Chip toggle={false} onClick={() => useAnalyze.getState().setLoop(null)}>
                   Clear loop
+                </Chip>
+              )}
+              {savedId && (
+                <Chip toggle={false} onClick={() => void useAnalyze.getState().forget(savedId)} title="This song is kept in this browser so it opens again without the file. Forget it to stop keeping it.">
+                  Forget
                 </Chip>
               )}
               <Chip toggle={false} onClick={() => zoom(1.6)} aria-label="Zoom out">

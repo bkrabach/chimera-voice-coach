@@ -3252,6 +3252,89 @@ input[type="range"]::-moz-range-thumb {
   color: #9fbfd0 !important;
 }
 
+/* the songs kept in this browser: in the action bar a menu, on the empty screen a list */
+.an-saved-menu {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.an-saved-menu .menu select {
+  max-width: 230px;
+  text-overflow: ellipsis;
+}
+
+.an-saved {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.an-saved h4 {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 300;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.an-saved ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.an-saved li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.an-saved-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border: 1px solid var(--blue-dim);
+  background: #000;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.an-saved-open:hover,
+.an-saved-open:focus-visible {
+  border-color: var(--blue);
+}
+
+.an-saved-open b {
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.an-saved-open i {
+  flex: none;
+  font-style: normal;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
 .an-error {
   padding: 8px 10px;
   border: 1px solid rgba(255, 93, 64, 0.5);
