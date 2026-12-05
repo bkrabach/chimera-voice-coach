@@ -16,7 +16,10 @@ what the fork adds.
   sings it through the engine, with the parts involved marked on the head, where it is felt
   glowing, readouts chosen for the lesson, the vocal folds from above and the spectrum. **Compare
   all** sings the takes one after another; **Loop** repeats one to sing along with; **Key** moves
-  everything to where your voice sits.
+  everything to where your voice sits (a menu of every note an octave either way, or a semitone
+  at a time). A take is sung the way a singer holds a note, not the way a machine does: it
+  starts just under the pitch, wanders a little, and has an uneven vibrato, in a small room
+  (the numbers, from real singers, are in [docs/voice-coach.md](docs/voice-coach.md)).
 - **Mic** (in Coach): sing a take back and see yourself beside it. While the take sings, the
   microphone waits; when it stops, your own voice drives the head, the folds and the spectrum,
   and four scales (drive, ring, air, grit) show the take's reading, yours now and your last go,

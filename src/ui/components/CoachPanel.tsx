@@ -7,6 +7,7 @@ import { LESSONS, lessonById } from "../../coach/lessons.ts";
 import type { Lesson, Take } from "../../coach/types.ts";
 import { ActionBar, PrimaryButton } from "./ActionBar.tsx";
 import { Chip, Screen } from "./Screen.tsx";
+import { Menu } from "./Controls.tsx";
 import { Stroboscope } from "./Stroboscope.tsx";
 import { SpectrumView } from "./SpectrumView.tsx";
 import { noteName } from "./VoiceControls.tsx";
@@ -32,7 +33,9 @@ function CoachActions() {
   useStore((s) => s.body);
   const lesson = lessonById(lessonId);
   const take = lesson.takes.find((t) => t.id === takeId) ?? lesson.takes[0];
-  const note = noteName(midiHz(takeNote(lesson, take)));
+  // every key the take can be moved to, highest first, each named by the note it starts on
+  const home = takeNote(lesson, take) - key;
+  const keys = Array.from({ length: 25 }, (_, i) => 12 - i).map((k) => ({ value: String(k), label: noteName(midiHz(home + k)) }));
   // a loop or a tour waiting between takes is still running: the button stops it
   const running = !!playing || between || tour;
   const toggle = () => (running ? stop() : play());
@@ -53,9 +56,8 @@ function CoachActions() {
         <Chip toggle={false} onClick={() => setKey(key - 1)} disabled={key <= -12} aria-label="Lower the key a semitone">
           −
         </Chip>
-        <span className="coach-key-note" title="The take's starting note. Move it to where your own voice sits.">
-          <b>{note}</b>
-          <i>{key === 0 ? "Key" : `Key ${key > 0 ? "+" : ""}${key}`}</i>
+        <span className="coach-key-note" title="The take's starting note. Choose where your own voice sits: any note within an octave either way.">
+          <Menu label="Key: the take's starting note" value={String(key)} options={keys} onChange={(v) => setKey(Number(v))} />
         </span>
         <Chip toggle={false} onClick={() => setKey(key + 1)} disabled={key >= 12} aria-label="Raise the key a semitone">
           +

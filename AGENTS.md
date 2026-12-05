@@ -84,6 +84,10 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
   grey at label sizes whatever their colour: `.app` in `styles.css` strokes all text in its own
   colour and `label()` in `render/vector.ts` does the same on the canvases. A rule that sets
   Archivo (body copy) turns the stroke off. A new way of drawing text needs the same.
+- **Coach's button row stays on one line at 1280 px.** A control wider than the one it replaces
+  wraps the row; the head's screen grows with the column beside it, the head is drawn larger,
+  and its readouts run into each other (the key menu did this at 123 px where the note had been
+  58). Check: `bun tools/layout-lint.ts --mode coach` finds nothing.
 - **Analyze's scales are fitted to real, labelled singing,** by `tools/eval/fit.py`, which writes
   `src/analyze/scales.generated.json` (regenerate, never edit). After touching what
   `src/analyze/` measures: `tools/eval/run.sh --write`, then update the numbers in
