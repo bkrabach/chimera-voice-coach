@@ -9,10 +9,18 @@ import { getModel } from "../ui/useModel.ts";
 import { nearestBody } from "../ui/body.ts";
 import { DEFAULT_SOURCE, type VoiceSource } from "../wasm/engine.ts";
 import { BASE_SOURCE, HOME, LESSONS, lessonById, midiHz, patternSteps, REGISTER } from "./lessons.ts";
+import { natural, SCOOP } from "./natural.ts";
 import { mergeShape, resolveShape } from "./shape.ts";
 import type { Lesson, PartId, Take, ZoneId } from "./types.ts";
 
 export { midiHz };
+
+/**
+ * How much of a take is sent into the room (AudioEngine.setRoom): the room comes out 17 dB under
+ * the voice, enough to hear a place around it without washing the take out, and 0.45 s after a
+ * take ends, when the microphone starts to listen, it is 65 dB under it.
+ */
+export const ROOM_SEND = 0.5;
 
 /**
  * Coach's microphone hangs these on the player while it is on: a take about to sing takes the
@@ -93,10 +101,12 @@ async function sing(lesson: Lesson, take: Take, my: number): Promise<void> {
   const note = takeNote(lesson, take);
   hooks.beforeTake?.();
   engine.stopSpeech();
-  // the first pitch is set before the breath opens, so the note does not slide in from the last one
+  // the first pitch is set before the breath opens, so the note does not slide in from the last
+  // one: it starts a little under itself and closes on its pitch, as a singer's does (natural.ts)
   st.setArtic(resolveShape(m, lesson.vowel, take.shape), true);
-  st.setSource({ ...BASE_SOURCE, ...take.source, f0: midiHz(note), glide: 0.008 } as Partial<VoiceSource>);
-  const { steps, length } = patternSteps(take.pattern ?? lesson.pattern);
+  st.setSource({ ...BASE_SOURCE, ...take.source, f0: midiHz(note + SCOOP.semis), glide: 0.008 } as Partial<VoiceSource>);
+  const pattern = patternSteps(take.pattern ?? lesson.pattern);
+  const { steps, length } = pattern;
   const at = (sec: number, fn: () => void) =>
     timers.push(
       setTimeout(() => {
@@ -104,7 +114,10 @@ async function sing(lesson: Lesson, take: Take, my: number): Promise<void> {
       }, sec * 1000),
     );
   const lead = 0.09;
-  at(lead, () => engine.gate(1));
+  at(lead, () => {
+    engine.gate(1);
+    useStore.getState().setSource({ f0: midiHz(note), glide: SCOOP.glide });
+  });
   for (const s of steps) {
     if (s.at === 0) continue;
     at(lead + s.at, () => useStore.getState().setSource({ f0: midiHz(note + (s.semis ?? 0)), glide: s.glide ?? 0.04 }));
@@ -117,6 +130,8 @@ async function sing(lesson: Lesson, take: Take, my: number): Promise<void> {
       if (s.semis !== undefined) cur.setSource({ f0: midiHz(note + s.semis), glide: s.glide ?? 0.04 });
     });
   }
+  // the vibrato, uneven as a singer's (natural.ts): never the same twice when sung live
+  for (const s of natural(pattern, take, BASE_SOURCE)) at(lead + s.at + 0.001, () => useStore.getState().setSource(s.source!));
   await new Promise<void>((done) => {
     at(lead + length, () => engine.gate(0));
     // the note's release rings on for a moment
@@ -205,12 +220,14 @@ export const useCoach = create<CoachState>((set, get) => ({
 
 /** Entering Coach: show the chosen take on the head. */
 export function enterCoach(): void {
+  engine.setRoom(ROOM_SEND);
   poseTake(currentLesson(), currentTake());
 }
 
 /** Leaving Coach: silence, and the other tabs get their own voice back. */
 export function leaveCoach(): void {
   useCoach.getState().stop();
+  engine.setRoom(0);
   const st = useStore.getState();
   st.setSource({ ...DEFAULT_SOURCE, f0: st.source.f0 });
   st.setArtic({ velum: -0.15, epilarynx: 0, ventricular: 0 }, true);

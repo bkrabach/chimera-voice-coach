@@ -6,6 +6,7 @@
 import { VoiceModel } from "../ui/analysis.ts";
 import { nearestBody, type BodyMix } from "../ui/body.ts";
 import { BASE_SOURCE, HOME, lessonById, midiHz, patternSteps, REGISTER } from "../coach/lessons.ts";
+import { natural, SCOOP, seeded, seedOf } from "../coach/natural.ts";
 import { mergeShape, resolveShape } from "../coach/shape.ts";
 import type { Lesson, Take } from "../coach/types.ts";
 import type { VoiceSource } from "../wasm/types.ts";
@@ -49,11 +50,15 @@ export function renderTake(v: EngineVoice, vm: VoiceModel, lesson: Lesson, take:
         if (s.semis !== undefined) v.setSource({ f0: midiHz(note + s.semis), glide: s.glide ?? 0.04 });
       },
     });
+  // the vibrato, uneven as a singer's; seeded by the take's name, so a render is repeatable
+  for (const s of natural(pat, take, BASE_SOURCE, seeded(seedOf(`${lesson.id}/${take.id}`)))) events.push({ at: s.at + 0.001, run: () => v.setSource(s.source!) });
   events.sort((a, b) => a.at - b.at);
   v.setArtic(resolveShape(vm, lesson.vowel, take.shape), true);
-  v.setSource({ ...BASE_SOURCE, ...take.source, f0: midiHz(note), glide: 0.008 } as Partial<VoiceSource>);
+  // as the player does: the note starts a little under itself and closes on its pitch
+  v.setSource({ ...BASE_SOURCE, ...take.source, f0: midiHz(note + SCOOP.semis), glide: 0.008 } as Partial<VoiceSource>);
   const parts: Float32Array[] = [v.render(0.09)];
   v.gate(1);
+  v.setSource({ f0: midiHz(note), glide: SCOOP.glide });
   let t = 0;
   for (const e of events) {
     if (e.at >= length) break;

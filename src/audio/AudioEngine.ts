@@ -12,6 +12,37 @@ import type { VoiceSource } from "../wasm/types.ts";
 
 type Listener = (t: TelemetryMessage) => void;
 
+/** how long the room rings (s, to 60 dB down) and the gap before its first reflection (s) */
+export const ROOM = { rt: 0.55, pre: 0.012 };
+
+/**
+ * A small room's impulse response, made here so nothing is fetched: noise that has died away by
+ * 60 dB after `ROOM.rt` seconds, its highs sooner than its lows as in a furnished room, different
+ * in each ear. The convolver scales it to unit loudness, so the send's gain is the room's level.
+ */
+export function roomImpulse(ctx: BaseAudioContext): AudioBuffer {
+  const fs = ctx.sampleRate, i0 = Math.round(ROOM.pre * fs), n = i0 + Math.ceil(ROOM.rt * 1.15 * fs);
+  const buf = ctx.createBuffer(2, n, fs);
+  for (let c = 0; c < 2; c++) {
+    const x = buf.getChannelData(c);
+    let seed = c ? 0x9e3779b9 : 0x7f4a7c15, lp = 0;
+    const noise = () => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return (seed >>> 0) / 2147483648 - 1;
+    };
+    for (let i = i0; i < n; i++) {
+      const t = (i - i0) / fs;
+      // a one-pole low-pass that closes as the sound dies: about 9 kHz at first, 1.5 kHz at the end
+      const open = 0.2 + 0.5 * Math.exp(-t / (ROOM.rt * 0.3));
+      lp += open * (noise() - lp);
+      x[i] = lp * Math.exp((-6.91 * t) / ROOM.rt);
+    }
+  }
+  return buf;
+}
+
 export class AudioEngine {
   ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
@@ -28,6 +59,9 @@ export class AudioEngine {
   /** "close mic" chain: proximity bass, presence, compression (beatboxers cup the mic) */
   private micIn: AudioNode | null = null;
   private micOn = false;
+  /** how much of the voice is sent into the room (0: dry, as the engine makes it) */
+  private room = 0;
+  private roomSend: GainNode | null = null;
   latest: TelemetryMessage | null = null;
   /** performance.now() when `latest` arrived */
   private latestAt = 0;
@@ -136,6 +170,15 @@ export class AudioEngine {
     this.voice = voice;
     node.connect(voice);
     voice.connect(this.micOn ? shelf : master);
+    // a room for the voice: a send into a short reverb made here (roomImpulse). Dry until
+    // something asks for it (Coach does: setRoom).
+    const send = ctx.createGain();
+    send.gain.value = this.room;
+    const verb = ctx.createConvolver();
+    verb.buffer = roomImpulse(ctx);
+    send.connect(verb).connect(master);
+    voice.connect(send);
+    this.roomSend = send;
     master.connect(ctx.destination);
     master.connect(analyser);
     master.connect(fast);
@@ -255,6 +298,17 @@ export class AudioEngine {
     if (!this.voice || !this.master || !this.micIn) return;
     this.voice.disconnect();
     this.voice.connect(on ? this.micIn : this.master);
+    if (this.roomSend) this.voice.connect(this.roomSend);
+  }
+
+  /**
+   * Put the voice in a room: `send` is how much of it goes into the reverb (0 is dry). The engine
+   * makes a voice with no room on it at all, which nobody ever hears of a real one and which is
+   * tiring on headphones; Coach sings its takes in a small one.
+   */
+  setRoom(send: number): void {
+    this.room = send;
+    if (this.roomSend && this.ctx) this.roomSend.gain.setTargetAtTime(send, this.ctx.currentTime, 0.05);
   }
 
   setBeat(m: { steps?: import("../wasm/types.ts").BeatStep[] | (import("../wasm/types.ts").BeatStep | null)[]; bpm?: number; swing?: number; playing?: boolean }): void {

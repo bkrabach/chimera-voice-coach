@@ -16,9 +16,11 @@ type Src = Partial<VoiceSource>;
 /**
  * Every take starts from this voice; a take's own settings go on top. Roughness is 0 (the engine
  * still varies each cycle a little, as a steady voice does): with more, a clean take read
- * half-way up the grit scale that real singers set (tools/coach-takes.ts).
+ * half-way up the grit scale that real singers set (tools/coach-takes.ts). Drift 12 makes a held
+ * note wander by about 8 cents, as the steadiest quarter of trained singers' straight tones do;
+ * at 5 it held within 3.6, steadier than any of them (natural.ts, docs/voice-coach.md).
  */
-export const BASE_SOURCE: Src = { glide: 0.05, pressure: 8.5, breathiness: 0.12, tension: 0.5, fry: 0, roughness: 0, vibratoDepth: 0, vibratoRate: 5.8, drift: 5, voiced: true, brightness: 0.3, distortion: 0 };
+export const BASE_SOURCE: Src = { glide: 0.05, pressure: 8.5, breathiness: 0.12, tension: 0.5, fry: 0, roughness: 0, vibratoDepth: 0, vibratoRate: 5.8, drift: 12, voiced: true, brightness: 0.3, distortion: 0 };
 
 /** Voice qualities used by several lessons. */
 export const Q = {

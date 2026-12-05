@@ -29,6 +29,86 @@ help the folds close more sharply, so this is the right direction); and the fals
 vibrate, so the grit takes get their sound from `distortion` (irregular fold cycles) while the
 false folds are drawn in. The grit lesson says so.
 
+### How a take is sung
+
+Left to itself the engine starts a note dead on its pitch, holds it there, and swings a vibrato
+as evenly as a machine: a test tone with a vowel, tiring to listen to and nothing like what the
+singer is asked to copy. So every take is sung with what a singer does without being asked
+(`src/coach/natural.ts`). The numbers come from trained singers' held notes (VocalSet's long
+tones, 298 of them, as Analyze read them; `python3 tools/eval/held.py`), and the takes are
+measured the same way (`bun tools/coach-held.ts`). The middle value of each is given.
+
+| A held note | Singers, straight on purpose (100 notes) | Singers, loud and soft (198) | A take, engine alone | A take now |
+|---|---|---|---|---|
+| starts, in cents from the note (first 50 ms) | −32 | −94 and −105 | +8 | −30 |
+| stays within 25 cents of the note after | 0.14 s | 0.18 s and 0.20 s | 0 s | 0.15 s |
+| wander slower than half a second | 8 cents; the steadiest quarter 4 | (vibrato leaks into it) | 2.5 cents | 5.8 cents |
+| has vibrato | 27 % of the men's, 13 % of the women's | 89 to 100 % | no | yes |
+| the vibrato begins | | 0.02 to 0.05 s into the note (0.24 to 0.33 s when it swells) | | 0.25 s in |
+| its rate | | 5.0 to 5.4 per second | 5.8, where a take had one | 5.0 to 5.1 |
+| its width, each way | | ±54 to ±97 cents | ±36 | ±35 |
+| one swing to the next, in width | | differs by 21 to 31 % | 7 % | 19 to 29 % |
+| one swing to the next, in rate | | differs by 9 to 11 % | 6 % | 8 to 10 % |
+
+- **The start.** The first note begins half a semitone under its pitch and closes on it with a
+  0.14 s time constant (`SCOOP`).
+- **The wander.** `BASE_SOURCE.drift` is 12 (it was 5): the engine's slow random pitch drift.
+- **The vibrato.** A note held for 1.2 s or more has one (`VIBRATO`): from a quarter second in,
+  at half its width, to ±30 cents as set (±35 as read) over the next 0.45 s. It is lighter than
+  the trained singers', who are classical and musical-theatre voices on long tones; a rock
+  singer's is. Short notes in a scale get none, as in real singing. A first version waited 0.7 s
+  and then faded in evenly, and sounded like a synthesizer's: the singers' is there almost at once.
+- **Unevenness.** Any vibrato, a take's own included, is made uneven (`UNEVEN`): its width and
+  its rate each follow a slow random walk, set so that Analyze reads the spread the singers have.
+  The walk is mirrored about the middle of the vibrato with its sign turned, so the width and
+  rate asked for stay true on average and in the middle (left to chance over a dozen swings, the
+  "even" take read 5.4 per second where it asks for 5.8). Sung live the walk is new every time;
+  offline it is seeded by the take's name, so the Mic's target and the tests are repeatable.
+- **What keeps its own.** A take that sets `vibratoDepth` (the vibrato lesson's five) keeps its
+  width and rate, made uneven; "straight" stays straight. A fault (`kind: "avoid"`) gets the
+  start and the wander but no vibrato of its own: pushing and gripping are what hold a voice
+  straight, and the lesson says so. A slide (the siren) gets none.
+- **The room.** The engine is dry: no room at all, which nobody hears of a real voice and which
+  is tiring on headphones. Coach sends its takes into a small synthetic room
+  (`AudioEngine.setRoom`, `roomImpulse`; `ROOM_SEND` in `player.ts`): the room is 17 dB under the
+  voice and 0.45 s after a take ends, when the microphone starts to listen, 65 dB under it. Only
+  what is heard: the offline renders, and so the Mic's targets and Analyze, are dry.
+
+What Analyze reads on the takes (`bun tools/coach-takes.ts`, the published version beside this
+one): twenty contrasts the lessons' words claim (twang rings more than plain, breathy is airier
+than clean, and so on) read the right way round for the man's body before and after. For the
+woman's, the same three fail before and after (the known limits below) and no new one does. Of
+the 180 readings per body, 6 moved by more than 0.03 for the man's (the largest: registers "head"
+drive 0.51 to 0.37, still between falsetto 0.06 and mix 0.85; modify "cover" ring 0.11 to 0.22)
+and 14 for the woman's (the largest: grit "rasp" drive 1.00 to 0.47, vowels "oo" air 0.11 to
+0.28). Two vowel names changed, both on takes whose frames were already split: the woman's "ee"
+is named OO in about half its frames (it was a fifth), and the man's hum is named EE, not OO
+(a hum is neither). Any one of the changes alone moves these same readings: a reading taken on a
+pitch that never moves was the special case, and real voices, which the scales were fitted to,
+always move.
+
+What this does not cover, measured on the same singers (`data/eval`), and not yet changed:
+
+- **Noise above the harmonics.** Real singers have noise 18 to 24 dB under the harmonics above
+  the voice's main band (straight tone and belt, both sexes). The man's "steady" take reads 21,
+  as they do, but his firmer and higher takes (mix, belt) read 27 to 28 and every clean take of
+  the woman's body 26 to 30: cleaner than three quarters of the singers. Harmonics that pure up
+  high are what makes a synthetic voice buzz. More `breathiness` does not fix it (0.07 to
+  0.14 on the belt take: no change), and the woman's body makes about 15 dB less noise than the
+  man's at the same setting, which is also why her breathy takes do not read airy.
+- **How hard the belt rings.** The belt take's 2 to 4 kHz band stands 2 dB under the band below
+  it for the man's body and 4 dB over it for the woman's (`spr`); real belters' is 8 and 12 dB
+  under (for the ringiest quarter, 4 and 6 dB under). Its ring comes from the take's shape (the twang funnel, the
+  tall mouth), not the source: `brightness` 0.55 to 0.1 moves it by 4 dB.
+- **The woman's ordinary voice is bright.** Her "steady" take has 3 dB less energy above 1 kHz
+  than below; real women's straight tone has 10 dB less (their belt 2 dB less).
+- How fast the loudness rises at the start of a note was not measured on the singers (the saved
+  frames hold pitch only), so the breath's attack is the engine's (about 30 ms).
+
+These are the engine's and the takes' shapes, and a change to either is voice tuning
+(`docs/hill-climb/README.md`), with the goldens to re-bless. Whether a take is pleasant is for a
+listener to say: the numbers only show where it does and does not move and sound as a voice does.
+
 ### The microphone
 
 `src/coach/mic.ts`. A small AudioWorklet (`src/worklet/tap.ts`) hands the microphone's samples to
@@ -104,7 +184,9 @@ See [validation.md](validation.md) for the numbers. In short:
 - The scales rank techniques within one voice better than across voices.
 - Drive is how strong the upper harmonics are, not fold closure; ring does not say whether twang
   or driving harder made it, and depends on the vowel.
-- F1 is rougher the higher the note; above about 550 Hz the vowel is not named.
+- F1 is rougher the higher the note; above about 550 Hz the vowel is not named. The woman's
+  body singing "ee" at 262 Hz (Coach's take) is named OO in about half its frames: the two share
+  a low F1, and the second formant is missed that often. A hum is named EE or OO: it is neither.
 - The mouth and the folds drawn are the model's, fitted to the measurements, not the singer's.
 - Larynx height, nasality and register are not read. No consonants. One voice at a time
   (harmonies and doubled vocals confuse the pitch). Heavy distortion with no steady pitch is
@@ -115,6 +197,8 @@ See [validation.md](validation.md) for the numbers. In short:
 - `tools/eval/run.sh`: Analyze over the open datasets, the scales fitted, and the report
   validation.md is written from (`tools/data/fetch.sh` gets the recordings first).
 - `bun tools/coach-takes.ts [male|female]`: what Analyze reads on every take of every lesson.
+- `bun tools/coach-held.ts` beside `python3 tools/eval/held.py`: how a take's held note moves,
+  beside how real singers' do (the second needs the evaluation's output in `data/eval/`).
 - `bun tools/analyze-calibrate.ts [male|female]`: about 50 notes sung by the engine with known
   settings, and what was read beside what was sung.
 - `bun tools/eval/formant-truth.ts`: formants against vowels whose resonances are known.

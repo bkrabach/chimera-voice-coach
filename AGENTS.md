@@ -25,8 +25,9 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
   `crates/chimera-cli/`: `chimera render | compare csd | compare tsp | diagnose | calibrate`.
 - `src/wasm/`: the UI's facade over the engine. `src/worklet/`: the AudioWorklet. `src/ui/`: React
   and the canvas renderers. `src/song/`: Sing's tunes, fitting words to them, clip recording.
-- `src/coach/`: the lessons (`lessons.ts`: words and engine settings), the demo player, the
-  callouts drawn on the head, the microphone (`mic.ts`: the singer's live voice; `compare.ts`:
+- `src/coach/`: the lessons (`lessons.ts`: words and engine settings), the demo player, what
+  every take is sung with (`natural.ts`: the start under the note, the wander, the uneven
+  vibrato; the room is `AudioEngine.setRoom`), the callouts drawn on the head, the microphone (`mic.ts`: the singer's live voice; `compare.ts`:
   a go beside a take). `src/analyze/`: a recording → what was sung (`dsp.ts` pitch and
   harmonics, `formants.ts` and `vowels.ts` the resonances and the vowel named from them,
   `analyze.ts` the measuring, `interpret.ts` the 0..1 scales, `codebook.ts` the shapes drawn,
@@ -68,6 +69,17 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
 - **A lesson's take must do what its words say.** Its numbers were chosen by rendering and
   measuring it; after changing one, read `bun tools/coach-takes.ts` (what Analyze reads on every
   take) and run `bun test tests/coach.test.ts tests/compare.test.ts`.
+- **A take is sung, not sounded.** The engine alone starts a note on its pitch, holds it within
+  4 cents and swings an even vibrato, which no singer does and which grates: every take starts
+  under its note, wanders, has vibrato from a quarter second into a held note, and any vibrato is
+  uneven (`src/coach/natural.ts`, numbers from real singers in docs/voice-coach.md). A vibrato
+  that waits and then fades in evenly was tried and sounded like a synthesizer's. The live player
+  and the offline renderer (`player.ts`, `demo.ts`) each apply it: change both. Check:
+  `bun test tests/coach.test.ts`, and `bun tools/coach-held.ts` beside `python3 tools/eval/held.py`.
+- **The room must be gone before the microphone listens.** Coach's takes are heard in a small
+  room (`AudioEngine.setRoom`); 0.45 s after a take, when the microphone starts, its tail is
+  65 dB under the voice. A longer room (`ROOM.rt`) or more of it (`ROOM_SEND`) must be measured
+  again, or the microphone hears the room as the singer.
 - **Analyze's scales are fitted to real, labelled singing,** by `tools/eval/fit.py`, which writes
   `src/analyze/scales.generated.json` (regenerate, never edit). After touching what
   `src/analyze/` measures: `tools/eval/run.sh --write`, then update the numbers in
