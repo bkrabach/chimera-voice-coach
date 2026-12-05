@@ -621,6 +621,67 @@ await run({ width: 390, height: 844 }, "mobile");
   await page.close();
 }
 
+// a recording chosen on an iPad: Safari's engine starts audio only from a tap, and a file having
+// been chosen is not one, so the audio's resume() stays pending. Analyze waited on it and sat at
+// "Reading the file" for ever. The file must open anyway, and the next tap (Play) start the sound.
+{
+  const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+  page.on("console", (m) => m.type() === "error" && errors.push(`[no-tap] ${m.text()}`));
+  page.on("pageerror", (e) => errors.push(`[no-tap] pageerror: ${e.message}`));
+  // this Chromium starts audio freely: make it start only within a second of a real tap
+  await page.addInitScript(() => {
+    let tap = -1e9;
+    for (const type of ["pointerdown", "pointerup", "keydown", "click"]) addEventListener(type, (e) => e.isTrusted && (tap = performance.now()), true);
+    const inTap = () => performance.now() - tap < 1000;
+    const Real = window.AudioContext, resume = Real.prototype.resume;
+    window.AudioContext = class extends Real {
+      constructor(o?: AudioContextOptions) {
+        super(o);
+        if (!inTap()) void this.suspend();
+      }
+    };
+    Real.prototype.resume = function (this: AudioContext) {
+      return inTap() ? resume.call(this) : new Promise<void>(() => {});
+    };
+  });
+  await page.goto(url, { waitUntil: "networkidle" });
+  // to Analyze and a file chosen, with no tap at all (a scripted click is not one)
+  await page.evaluate(() => (Array.from(document.querySelectorAll("[role=radio]")).find((e) => e.textContent?.trim() === "Analyze") as HTMLElement).click());
+  const fs = 16000, n = fs * 2, wav = Buffer.alloc(44 + n * 2);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + n * 2, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(fs, 24);
+  wav.writeUInt32LE(fs * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) wav.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * 220 * i) / fs)), 44 + i * 2);
+  await page.locator("input.an-file").first().setInputFiles({ name: "e2e-no-tap.wav", mimeType: "audio/wav", buffer: wav });
+  const opened = await page
+    .waitForFunction(() => document.querySelector(".s-time .screen-title")?.textContent?.trim() === "Recording", undefined, { timeout: 20000 })
+    .then(() => true, () => false);
+  const state = () =>
+    page.evaluate(() => {
+      // @ts-expect-error debug handle
+      return window.__chimeraEngine?.ctx?.state ?? null;
+    });
+  const asleep = await state();
+  if (!opened) errors.push(`[no-tap] a file chosen without a tap never opened (stage: ${await page.locator(".an-stage").textContent().catch(() => "?")})`);
+  else {
+    await page.getByRole("button", { name: /^Play$/ }).click();
+    await page.waitForTimeout(1200);
+    const awake = await state();
+    logs.push(`[no-tap] opened with the audio ${asleep}; after tapping Play it is ${awake}`);
+    if (awake !== "running") errors.push(`[no-tap] the tap on Play did not start the audio (${awake})`);
+  }
+  await page.close();
+}
+
 await browser.close();
 console.log("console errors:", errors.length ? "\n" + errors.join("\n") : "none");
 console.log(logs.filter((l) => /load|rate|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video|kept|no-tap|follow/i.test(l)).slice(0, 52).join("\n"));

@@ -12,6 +12,14 @@ import type { VoiceSource } from "../wasm/types.ts";
 
 type Listener = (t: TelemetryMessage) => void;
 
+/**
+ * Wait for the audio to run, but not for ever. Safari's engine (every browser on an iPad or an
+ * iPhone) starts audio only from a tap, and leaves resume() pending when it was called from
+ * anything else, such as a file having been chosen: Analyze then sat at "Reading the file" and
+ * never went on. The graph is built either way, and the next tap wakes it (`wake`).
+ */
+const settled = (p: Promise<unknown>): Promise<unknown> => Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, 800))]);
+
 /** how long the room rings (s, to 60 dB down) and the gap before its first reflection (s) */
 export const ROOM = { rt: 0.55, pre: 0.012 };
 
@@ -106,7 +114,7 @@ export class AudioEngine {
 
   async start(): Promise<void> {
     if (this.ctx) {
-      await this.ctx.resume();
+      await settled(this.ctx.resume());
       return;
     }
     // 48 kHz whatever the device runs at (the browser resamples): the airway's cost grows with
@@ -210,9 +218,16 @@ export class AudioEngine {
         console.error("worklet:", m.message);
       }
     };
-    await resumed;
     // a second chance where the first resume was refused (the result is what callers see)
-    await ctx.resume();
+    await settled(resumed.then(() => ctx.resume()));
+  }
+
+  /**
+   * Ask a context that is not running to run. Call it from a tap: where the browser would not
+   * start the audio outside one (see `settled`), this is what starts it.
+   */
+  wake(): void {
+    if (this.ctx && this.ctx.state !== "running") void this.ctx.resume().catch(() => {});
   }
 
   onTelemetry(l: Listener): () => void {

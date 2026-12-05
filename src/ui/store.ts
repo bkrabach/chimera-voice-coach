@@ -260,7 +260,11 @@ export const useStore = create<State>((set, get) => ({
       });
   },
   start: () => {
-    if (get().started) return Promise.resolve();
+    if (get().started) {
+      // the audio may have been built outside a tap and left asleep (an iPad): this call is from one
+      engine.wake();
+      return Promise.resolve();
+    }
     if (startPromise) return startPromise;
     set({ starting: true, startError: null });
     startPromise = (async () => {

@@ -88,6 +88,12 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
   grey at label sizes whatever their colour: `.app` in `styles.css` strokes all text in its own
   colour and `label()` in `render/vector.ts` does the same on the canvases. A rule that sets
   Archivo (body copy) turns the stroke off. A new way of drawing text needs the same.
+- **Nothing waits for the audio to start.** Safari's engine (every browser on an iPad or an
+  iPhone) starts audio only from a tap and leaves `resume()` pending otherwise: Analyze waited on
+  it after a file was chosen and sat at "Reading the file" for ever. `AudioEngine.start()` stops
+  waiting after 0.8 s and `store.start()` wakes a sleeping context on every call, so whatever a
+  file, a drop or a timer starts must work with the context asleep, and the next tap starts the
+  sound. Check: `bun tools/e2e.ts` (its `[no-tap]` page).
 - **Coach's button row stays on one line at 1280 px.** A control wider than the one it replaces
   wraps the row; the head's screen grows with the column beside it, the head is drawn larger,
   and its readouts run into each other (the key menu did this at 123 px where the note had been
