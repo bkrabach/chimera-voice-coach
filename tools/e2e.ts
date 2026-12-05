@@ -188,48 +188,6 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   logs.push(`[${tag}] sing a tune: rms ${demoRms.toFixed(4)} on "${demoNow}", after stop ${demoStopped.toFixed(4)}`);
   if (!(demoRms > 0.01) || !demoNow) errors.push(`[${tag}] the tune is not singing the lyrics (rms ${demoRms}, syllable ${demoNow})`);
   if (!(demoStopped < 1e-3)) errors.push(`[${tag}] the tune still sounding after stop: ${demoStopped}`);
-  // bestiary: every creature, its first call, a key in held-voice mode, and the sustain toggle
-  await page.getByRole("radio", { name: "Bestiary" }).click();
-  await page.waitForTimeout(300);
-  const names = await page.locator(".specimen-name").allTextContents();
-  for (const [i, name] of names.entries()) {
-    await page.locator(".specimen").nth(i).click();
-    await page.waitForTimeout(250);
-    await page.locator(".act-call").first().click();
-    await page.waitForTimeout(1300);
-    const slug = name.toLowerCase().replace(/[^a-z]+/g, "-");
-    if (tag === "desktop" || i === 0) await page.screenshot({ path: `${outDir}/${tag}-5-${slug}.png`, fullPage: tag !== "desktop" });
-    const state = await page.evaluate(() => {
-      // @ts-expect-error debug handle
-      const e = window.__chimeraEngine;
-      const t = e?.latestCreature?.t;
-      return t ? { id: t.id, rms: t.outRms, call: t.call, load: e.load } : null;
-    });
-    logs.push(`[${tag}] creature ${name}: ${JSON.stringify(state)}`);
-  }
-  // the sounding call's button reads Stop, and stops it (start one if the last has ended)
-  const stop = page.getByRole("button", { name: /^Stop$/ });
-  if (!(await stop.count())) {
-    await page.locator(".act-call").first().click();
-    await page.waitForTimeout(500);
-  }
-  await stop.click();
-  await page.waitForTimeout(400);
-  const callAfterStop = await page.evaluate(() => {
-    // @ts-expect-error debug handle
-    return window.__chimeraEngine?.latestCreature?.t?.call ?? null;
-  });
-  logs.push(`[${tag}] creature call after Stop: ${callAfterStop}`);
-  if (callAfterStop !== null) errors.push(`[${tag}] the call kept sounding after Stop (${callAfterStop})`);
-  await page.keyboard.down("g");
-  await page.waitForTimeout(600);
-  const held = await page.evaluate(() => {
-    // @ts-expect-error debug handle
-    const t = window.__chimeraEngine?.latestCreature?.t;
-    return t ? { gate: t.gate, rms: t.outRms } : null;
-  });
-  await page.keyboard.up("g");
-  logs.push(`[${tag}] held key: ${JSON.stringify(held)}`);
   // beatbox: preset, play, playhead + level from telemetry, a pad, stop
   await page.getByRole("radio", { name: "Beatbox" }).click();
   await page.waitForTimeout(300);

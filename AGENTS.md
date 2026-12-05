@@ -88,6 +88,9 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
   wraps the row; the head's screen grows with the column beside it, the head is drawn larger,
   and its readouts run into each other (the key menu did this at 123 px where the note had been
   58). Check: `bun tools/layout-lint.ts --mode coach` finds nothing.
+- **The app offers no Bestiary.** The fork is a voice coach. The engine's creatures, their panel
+  and view, and the store's `bestiary` mode stay (upstream's changes merge, and a test uses the
+  mode); `App.tsx`, `tools/e2e.ts` and `tools/layout-lint.ts` no longer reach them.
 - **Analyze's scales are fitted to real, labelled singing,** by `tools/eval/fit.py`, which writes
   `src/analyze/scales.generated.json` (regenerate, never edit). After touching what
   `src/analyze/` measures: `tools/eval/run.sh --write`, then update the numbers in

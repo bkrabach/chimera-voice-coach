@@ -48,7 +48,7 @@ export const VIEWPORTS: { w: number; h: number }[] = [
   { w: 1920, h: 1080 },
   { w: 2560, h: 1440 },
 ];
-const MODES = ["coach", "analyze", "play", "speak", "sing", "bestiary", "beatbox"] as const;
+const MODES = ["coach", "analyze", "play", "speak", "sing", "beatbox"] as const;
 
 interface Problem {
   kind: string;
@@ -392,17 +392,6 @@ async function main() {
         // the gestural score with a phrase in it, mid-utterance
         await page.getByRole("button", { name: /^Speak$/ }).click();
         await check("speak (running), speaking", 900);
-      }
-      if (m === "bestiary") {
-        // each creature has its own names and parameters
-        const specimens = page.locator(".s-gallery .specimen");
-        for (let i = 1; i < (await specimens.count()); i++) {
-          await specimens.nth(i).click();
-          const name = (await specimens.nth(i).locator(".specimen-name").textContent())?.trim();
-          await check(`bestiary (running), ${name}`);
-          await pages(`bestiary (running), ${name}`);
-        }
-        await specimens.first().click();
       }
     }
     await page.close();

@@ -41,6 +41,8 @@ what the fork adds.
   takes a few seconds; on a CPU, roughly its own length.
 - The engine's voice gains **distortion** (`VoiceSource.distortion`): irregular fold cycles, from
   a subharmonic rattle to noise. At 0 the voice is bit-identical to upstream's.
+- **Not offered here**: upstream's Bestiary (the engine singing as animals). The engine and its
+  screens are still in the tree, so upstream's changes merge; the app has no tab for it.
 - **Labels are easier to read**: the display face draws hairlines, which looked dim at label
   sizes, so every label, on the page and on the canvases, is thickened by a stroke of its own
   colour.
