@@ -117,6 +117,9 @@ export interface LabelOpts {
   moving?: boolean;
 }
 
+/** how much label() thickens Hershey's hairlines (px, as a stroke's width) */
+const LABEL_STROKE = 0.6;
+
 /** Hershey text (pass capitals for chrome-style labels) */
 export function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, o: LabelOpts = {}): void {
   const size = o.size ?? 11;
@@ -132,6 +135,14 @@ export function label(ctx: CanvasRenderingContext2D, text: string, x: number, y:
   if (o.moving) c.layoutMoving = true;
   ctx.fillText(text, x, y);
   c.layoutMoving = undefined;
+  // Hershey is a single-stroke face: hairlines, which at label sizes anti-alias to a dim grey
+  // whatever their colour. A stroke of the same colour thickens them without changing a width
+  // (styles.css does the same for the DOM); "lighten", so the overlap with the fill is not doubled.
+  ctx.globalCompositeOperation = "lighten";
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.lineWidth = LABEL_STROKE;
+  ctx.lineJoin = "round";
+  ctx.strokeText(text, x, y);
   ctx.restore();
 }
 

@@ -80,6 +80,10 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
   room (`AudioEngine.setRoom`); 0.45 s after a take, when the microphone starts, its tail is
   65 dB under the voice. A longer room (`ROOM.rt`) or more of it (`ROOM_SEND`) must be measured
   again, or the microphone hears the room as the singer.
+- **Labels are thickened.** The display face (Hershey) draws hairlines that anti-alias to a dim
+  grey at label sizes whatever their colour: `.app` in `styles.css` strokes all text in its own
+  colour and `label()` in `render/vector.ts` does the same on the canvases. A rule that sets
+  Archivo (body copy) turns the stroke off. A new way of drawing text needs the same.
 - **Analyze's scales are fitted to real, labelled singing,** by `tools/eval/fit.py`, which writes
   `src/analyze/scales.generated.json` (regenerate, never edit). After touching what
   `src/analyze/` measures: `tools/eval/run.sh --write`, then update the numbers in

@@ -61,6 +61,14 @@
   color: var(--text);
 }
 
+/* The display face (Hershey) is a single-stroke font: hairlines, which at label sizes anti-alias
+   to a dim grey whatever their colour, so near-white labels read as low contrast. A stroke in
+   the text's own colour thickens them without changing a width, so nothing reflows. The canvases
+   do the same in render/vector.ts label(). Body copy is set in Archivo and takes none. */
+.app {
+  -webkit-text-stroke: 0.45px currentColor;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -1658,7 +1666,7 @@ button.primary.large {
   font-size: 9px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  opacity: 0.7;
+  opacity: 0.9;
   white-space: nowrap;
 }
 
@@ -2885,6 +2893,7 @@ input[type="range"]::-moz-range-thumb {
 .coach-says,
 .coach-text p {
   font-family: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-text-stroke: 0;
   font-weight: 400;
   letter-spacing: 0.01em;
   text-transform: none;
@@ -2958,6 +2967,7 @@ input[type="range"]::-moz-range-thumb {
 .you-small {
   margin: 0;
   font-family: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-text-stroke: 0;
   font-weight: 400;
   letter-spacing: 0.01em;
   text-transform: none;
@@ -3224,6 +3234,7 @@ input[type="range"]::-moz-range-thumb {
 .an-vib {
   margin: 0;
   font-family: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-text-stroke: 0;
   font-weight: 400;
   letter-spacing: 0.01em;
   text-transform: none;
