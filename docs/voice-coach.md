@@ -261,6 +261,40 @@ See [validation.md](validation.md) for the numbers. In short:
   `tests/analyze.test.ts` (the engine's singing read back; a known vibrato) and
   `tests/compare.test.ts` (the singer beside the take).
 
+## Installed, with no network
+
+The published site can be installed as an app (README, "Install it") and then works with no
+network: Coach, the microphone, and Analyze of a vocal need nothing but the page's own files.
+
+- `public/manifest.webmanifest` and the icons (`public/icons/`, drawn by `tools/gen-icons.ts`
+  from the mark the browser tab shows) are what a browser needs to offer the install; iOS reads
+  the `apple-*` lines in `index.html` instead.
+- The page keeps a copy of the site (`src/pwa/register.ts`). A build writes `offline.json`, its
+  own file list with a hash of it (`tools/pwa/vite-plugin.ts`: everything built but source maps,
+  32 files, 3.4 MB). When the page has loaded it reads that list, fetches every file into a cache
+  named for the build, and once all are in drops the copies of older builds. All or nothing: a
+  copy that was cut short is taken again, and the older one answers until then.
+- The service worker (`public/sw.js`) answers from the copy. The page itself is asked of the
+  network first (3 s), so a new version shows the moment it is published; with no network it
+  comes from the copy, and so does everything else.
+- So a new version reaches an installed app when it is next opened with a network: the page is
+  the new one at once, and its copy replaces the old within seconds.
+
+Why the page takes the copy and not the worker, as is usual: a worker that carries the build's
+file list must be replaced at every build, by the browser's own update of it. In the test browser
+that update never ran while this app's page was open, with any worker, an empty one included
+(no request for the worker's file reached the server, and the page's own call to update it never
+came back). A copy that can never be replaced is the one fault a new build could not mend, so
+the worker here has no list and no version and never needs replacing.
+
+Checked with `bun tools/offline-check.ts`, which stops its own server (a test browser's "offline"
+switch does not stop a service worker's requests): after one visit the app opens, sings, shows
+every tab and reloads with the server gone; after one visit to a newer build, it opens as the
+newer build with the server gone. Checked in a desktop Chromium only. Not checked: the install
+itself on any device, an iPad or iPhone at all (Safari's engine keeps its own rules for how long
+a site's storage lives), and the microphone inside an installed app there. The isolator is not
+part of it: full tracks still need the dev server. Under the dev server nothing is kept.
+
 ## Full tracks
 
 `tools/separate/separate.py` runs Demucs (`htdemucs`) and writes the vocal. On this project's

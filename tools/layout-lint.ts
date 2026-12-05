@@ -284,7 +284,8 @@ async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHIMERA_CHROME || undefined, args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", ...gl] });
   let errors = 0, warnings = 0, views = 0;
   for (const { w, h } of viewports) {
-    const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
+    // no service worker: the installed app's copy is not what is being measured
+    const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1, serviceWorkers: "block" });
     await page.addInitScript(hookCanvasText);
     page.on("pageerror", (e) => {
       console.log(`  pageerror at ${w}x${h}: ${e.message}`);

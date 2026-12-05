@@ -10,6 +10,12 @@ const url = process.argv[2] ?? "http://127.0.0.1:5318/";
 const outDir = process.argv[3] ?? "out/e2e";
 mkdirSync(outDir, { recursive: true });
 
+// Every page here opens with service workers refused, so the installed app's worker and its copy
+// (src/pwa/register.ts) take no part: once a worker answers for a page, the routes these pages
+// set no longer see its requests, and the copy's fetches would be counted as the page's own
+// ("[retry]" counts requests for the worklet). `bun tools/offline-check.ts` is the worker's test.
+const freshPage = (options: NonNullable<Parameters<typeof browser.newPage>[0]> = {}) => browser.newPage({ serviceWorkers: "block", ...options });
+
 // A site with no isolator (GitHub Pages, any static host) answers Analyze's question "is there
 // one?" (/api/separate) with a 404, and the browser logs that as an error. It is how the app
 // learns to turn the full-track switch off, not a fault: the pages that open Analyze let it by.
@@ -24,7 +30,7 @@ const browser = await chromium.launch({
 const errors: string[] = [];
 const logs: string[] = [];
 async function run(viewport: { width: number; height: number }, tag: string) {
-  const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+  const page = await freshPage({ viewport, deviceScaleFactor: 1 });
   page.on("console", (m) => {
     const t = `${m.type()}: ${m.text()}`;
     if (m.type() === "error") errors.push(`[${tag}] ${t}`);
@@ -240,7 +246,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
 // a start that failed (the worklet didn't load) can be retried from the same button: the retry
 // builds the audio again instead of resuming the empty context and reporting success
 {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await freshPage({ viewport: { width: 1280, height: 900 } });
   page.on("pageerror", (e) => errors.push(`[retry] pageerror: ${e.message}`));
   // the worklet's fetch isn't the page's (route() never sees it): fail the first addModule instead
   await page.addInitScript(() => {
@@ -270,7 +276,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
 
 // the very first key in Sing mode, before audio has started, still sings once audio is up
 {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await freshPage({ viewport: { width: 1280, height: 900 } });
   page.on("pageerror", (e) => errors.push(`[first-key] pageerror: ${e.message}`));
   await page.goto(url, { waitUntil: "networkidle" });
   await page.getByRole("radio", { name: "Sing" }).click();
@@ -289,7 +295,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
 // the voice runs at 48 kHz on a 192 kHz device: at the device's rate it took ~3x the CPU and
 // starved the worklet (issue #33). The patched constructor plays a device whose default is 192 kHz.
 {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await freshPage({ viewport: { width: 1280, height: 900 } });
   page.on("pageerror", (e) => errors.push(`[device-rate] pageerror: ${e.message}`));
   await page.addInitScript(() => {
     const Device = window.AudioContext;
@@ -315,7 +321,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
 // Sing's Record video: sings the lyrics to the tune again into a clip to save; the face screen leaves out
 // its readouts while it records
 {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
+  const page = await freshPage({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
   page.on("console", (m) => m.type() === "error" && errors.push(`[video] ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`[video] pageerror: ${e.message}`));
   await page.goto(url, { waitUntil: "networkidle" });
@@ -347,7 +353,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
 // two taps on Record video while the audio is still starting make one clip: the first start gives way (it
 // used to leave a second recorder running that Cancel couldn't reach)
 {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await freshPage({ viewport: { width: 390, height: 844 } });
   page.on("pageerror", (e) => errors.push(`[video-twice] pageerror: ${e.message}`));
   await page.addInitScript(() => {
     const Rec = window.MediaRecorder;
@@ -380,7 +386,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
 // Record video pressed while a song is singing: the clip starts once that song has died away (it
 // used to open on the stopped song's tail)
 {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await freshPage({ viewport: { width: 390, height: 844 } });
   page.on("pageerror", (e) => errors.push(`[video-tail] pageerror: ${e.message}`));
   await page.addInitScript(() => {
     const w = window as unknown as { __startLevel: number | null; __chimeraEngine?: { level(): number } };
@@ -410,7 +416,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
 // face's measurements come back then, no clip is offered, and nothing throws unhandled (the clip used
 // to wait for the song's end, then reject, leaving its capture track running)
 {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await freshPage({ viewport: { width: 1280, height: 900 } });
   page.on("pageerror", (e) => errors.push(`[video-breaks] pageerror: ${e.message}`));
   await page.addInitScript(() => {
     const w = window as unknown as { __unhandled: number; __tracks: MediaStreamTrack[]; __texts: string[] };
@@ -460,7 +466,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
 // switching 2D/3D while recording: the clip follows the face that's showing (it kept copying the
 // replaced canvas, so the video froze at the switch while the sound went on)
 {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await freshPage({ viewport: { width: 1280, height: 900 } });
   page.on("pageerror", (e) => errors.push(`[video-3d] pageerror: ${e.message}`));
   await page.addInitScript(() => {
     const w = window as unknown as { __draws: boolean[] };
@@ -494,7 +500,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
 // a recorder that fails to start (a type the browser claims but can't record): no clip, the Sing
 // button comes back, and the face shows its readouts again (the clean view used to stay on)
 {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await freshPage({ viewport: { width: 1280, height: 900 } });
   page.on("pageerror", (e) => errors.push(`[video-fails] pageerror: ${e.message}`));
   await page.addInitScript(() => {
     MediaRecorder.prototype.start = () => {
@@ -573,7 +579,7 @@ await run({ width: 390, height: 844 }, "mobile");
 // app offers no Bestiary. Analyze keeps a song it has opened: after a reload it opens again from
 // the list, with no file to choose (a song used to need its file, and its analysis, every time)
 {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await freshPage({ viewport: { width: 1280, height: 900 } });
   page.on("console", (m) => m.type() === "error" && !noIsolator(m) && errors.push(`[kept] ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`[kept] pageerror: ${e.message}`));
   await page.goto(url, { waitUntil: "networkidle" });
@@ -630,7 +636,7 @@ await run({ width: 390, height: 844 }, "mobile");
 // been chosen is not one, so the audio's resume() stays pending. Analyze waited on it and sat at
 // "Reading the file" for ever. The file must open anyway, and the next tap (Play) start the sound.
 {
-  const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+  const page = await freshPage({ viewport: { width: 1024, height: 768 } });
   page.on("console", (m) => m.type() === "error" && !noIsolator(m) && errors.push(`[no-tap] ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`[no-tap] pageerror: ${e.message}`));
   // this Chromium starts audio freely: make it start only within a second of a real tap
@@ -692,7 +698,7 @@ await run({ width: 390, height: 844 }, "mobile");
 // is held back 150 ms, the demo is played, and the lead Analyze learns from the two loudnesses
 // must cover it
 {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await freshPage({ viewport: { width: 1280, height: 900 } });
   page.on("console", (m) => m.type() === "error" && !noIsolator(m) && errors.push(`[follow] ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`[follow] pageerror: ${e.message}`));
   await page.goto(url, { waitUntil: "networkidle" });
@@ -723,7 +729,7 @@ await run({ width: 390, height: 844 }, "mobile");
 // (here the playhead is reported 200 ms ahead), so the model is the early one. The lead could
 // not go below nothing, nor be read beyond 0.4 s, and such a device stayed out of time for good.
 {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await freshPage({ viewport: { width: 1280, height: 900 } });
   page.on("console", (m) => m.type() === "error" && !noIsolator(m) && errors.push(`[follow-late] ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`[follow-late] pageerror: ${e.message}`));
   await page.addInitScript(() => {

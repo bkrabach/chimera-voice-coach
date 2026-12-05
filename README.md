@@ -80,7 +80,16 @@ openly licensed recordings used (none are in this repository).
 
 Open <https://bkrabach.github.io/chimera-voice-coach/>: Coach, Mic and Analyze of a vocal on its
 own run in the browser, and the audio never leaves it. Splitting a full track into vocal and band
-does not run there (it needs Python and Demucs); for that, run it on your own machine:
+does not run there (it needs Python and Demucs); for that, run it on your own machine (below).
+
+**Install it.** The site can be added to a device as an app, with its own icon and window, and
+then opens with no network. On an iPad or iPhone: Share, then Add to Home Screen. On Android,
+Windows or a Mac: the browser's Install entry (in Safari on a Mac, Add to Dock). There is no
+store and nothing to sign. It keeps a copy of the site on the device (3.4 MB) and replaces it
+when a newer version is published, the next time it is opened with a network.
+
+
+On your own machine:
 
 ```sh
 bun install

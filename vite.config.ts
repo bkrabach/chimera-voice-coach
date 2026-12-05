@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { installablePlugin } from "./tools/pwa/vite-plugin.ts";
 import { separatePlugin } from "./tools/separate/vite-plugin.ts";
 
 // The dev server watches every folder under the project. These hold no source and are big: with
@@ -11,7 +12,7 @@ const root = fileURLToPath(new URL(".", import.meta.url)).replace(/\/$/, "");
 const unwatched = ["data", "target", "out", "tools/eval/.venv", "tools/separate/.venv", "tools/separate/.cache"].map((d) => `${root}/${d}/**`);
 
 export default defineConfig({
-  plugins: [react(), separatePlugin()],
+  plugins: [react(), separatePlugin(), installablePlugin()],
   worker: { format: "es" },
   build: { target: "es2022", sourcemap: true },
   server: { host: "127.0.0.1", port: 5317, strictPort: true, allowedHosts: true, watch: { ignored: unwatched } },

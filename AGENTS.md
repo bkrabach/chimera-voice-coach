@@ -40,6 +40,9 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
   (`data/fetch.sh` the open datasets, `eval/` the scripts; `eval/run.sh` runs them all).
 - `docs/`: architecture, the engine contract (`rust-engine.md`), the UI look, the singer and
   speech judges, the hill-climb rules, and how a language plugs in (`language-front-ends.md`).
+- `src/pwa/register.ts`, `public/sw.js`, `tools/pwa/vite-plugin.ts`, `public/manifest.webmanifest`,
+  `public/icons/` (`tools/gen-icons.ts`): what makes a published build installable as an app and
+  usable with no network (docs/voice-coach.md, "Installed, with no network").
 - `.github/workflows/pages.yml`: builds the app and publishes it to GitHub Pages on each push to
   `main`. The site has no isolator: `/api/separate` answers 404 there, which turns Analyze's
   full-track switch off.
@@ -135,6 +138,16 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
 - **The dev server watches only source.** A big folder that is not source (datasets, build
   output, a Python environment) goes in `unwatched` in `vite.config.ts`: with `data/` watched, a
   running dev server stopped answering when the datasets were unpacked and deleted under it.
+- **The installed app's copy is the build, taken by the page.** A build lists its own files
+  (`offline.json`); the page fetches them into a cache and drops older copies; the service worker
+  only answers from the copy and holds no list or version, so it never needs replacing. Do not
+  move the list into the worker: the browser's update of a worker never ran in the test browser
+  while this app's page was open, and a copy stuck at an old build cannot be mended by a new
+  one. Whatever the page fetches at run time must be a file of the build, or it is missing with
+  no network. The worker and the copy exist only in a build (`import.meta.env.PROD`), and the
+  browser test and the layout lint open their pages with service workers refused. Check:
+  `bun run build && bun tools/offline-check.ts` (it stops its own server: a test browser's
+  "offline" switch leaves the worker's requests on).
 - **The site is served under a path.** GitHub Pages serves it at `/chimera-voice-coach/`, so a
   path the page asks for at run time starts from `import.meta.env.BASE_URL`, never from `/`: the
   dictionary was `/data/…`, which there is another site's, and Sing and Speak would have had no
@@ -164,5 +177,6 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
 | `crates/chimera/` sound | re-bless goldens (above); `cargo run --release -q -p chimera --example bench` against the previous commit |
 | `crates/chimera-wasm/`, `src/wasm/`, `src/worklet/`, `src/main.tsx` | `bun run build && bun run preview`, then `bun tools/e2e.ts` |
 | `src/ui/`, `src/show/`, CSS | `bun run lint:layout` |
+| `src/pwa/`, `public/sw.js`, `tools/pwa/`, `index.html`, what a build contains | `bun run build && bun tools/offline-check.ts` |
 | `src/coach/`, `src/analyze/` | `bun test tests/coach.test.ts tests/analyze.test.ts tests/compare.test.ts tests/measure.test.ts`; `bun tools/coach-takes.ts`; `bun tools/layout-lint.ts --mode coach` and `--mode analyze` |
 | what `src/analyze/` measures | also `tools/eval/run.sh --write` (needs `tools/data/fetch.sh` once), and `docs/validation.md` |
