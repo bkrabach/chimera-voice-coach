@@ -31,7 +31,9 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
   a go beside a take). `src/analyze/`: a recording → what was sung (`dsp.ts` pitch and
   harmonics, `formants.ts` and `vowels.ts` the resonances and the vowel named from them,
   `analyze.ts` the measuring, `interpret.ts` the 0..1 scales, `codebook.ts` the shapes drawn,
-  `store.ts` playback and driving the engine, `worker.ts`). `tools/separate/`: the
+  `follow.ts` what the engine is sent to sing a recording and how late it is heard,
+  `store.ts` playback and driving the engine, `library.ts` the songs kept in the browser,
+  `worker.ts`). `tools/separate/`: the
   vocal isolator (Demucs) and the dev server's `/api/separate`.
 - `tests/`: bun tests on the wasm build. `tools/`: e2e, layout lint, spectrogram, speech judges
   (`asr/` Whisper, `tsp/` the real speakers' data), and Analyze's evaluation on real singers
@@ -94,6 +96,15 @@ never pushed to) that adds Coach and Analyze for a singer. See the README.
   waiting after 0.8 s and `store.start()` wakes a sleeping context on every call, so whatever a
   file, a drop or a timer starts must work with the context asleep, and the next tap starts the
   sound. Check: `bun tools/e2e.ts` (its `[no-tap]` page).
+- **The model keeps time with the recording.** In Analyze the engine is sent what the recording
+  is about to do (`LEAD` in `src/analyze/follow.ts`: its breath, pitch and mouth take time), plus
+  what the device adds, which is measured while it plays from the recording's loudness and the
+  model's (`envelopeLag`, `keepTime` in `store.ts`); on an iPad the model was plainly behind.
+  The correction goes both ways (a device may play the recording late instead) and up to 0.9 s;
+  when it could only go earlier, and no further than 0.4 s, it did nothing on that iPad. A change
+  to the engine's dynamics, to `follow.ts` or to how Analyze drives the engine is checked with
+  `bun test tests/follow.test.ts` (no delay: within 12 ms) and `bun tools/e2e.ts` (its `[follow]`
+  pages: 150 ms of delay made up, and a recording 200 ms late).
 - **Coach's button row stays on one line at 1280 px.** A control wider than the one it replaces
   wraps the row; the head's screen grows with the column beside it, the head is drawn larger,
   and its readouts run into each other (the key menu did this at 123 px where the note had been

@@ -682,6 +682,83 @@ await run({ width: 390, height: 844 }, "mobile");
   await page.close();
 }
 
+// the model voice keeps time with the recording on a device with a slow path to its audio thread
+// (on an iPad it was plain to hear the model behind the recording): every command to the engine
+// is held back 150 ms, the demo is played, and the lead Analyze learns from the two loudnesses
+// must cover it
+{
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.on("console", (m) => m.type() === "error" && errors.push(`[follow] ${m.text()}`));
+  page.on("pageerror", (e) => errors.push(`[follow] pageerror: ${e.message}`));
+  await page.goto(url, { waitUntil: "networkidle" });
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: /^Or try the demo$/ }).click();
+  await page.waitForFunction(() => document.querySelector(".s-time .screen-title")?.textContent?.trim() === "Recording", undefined, { timeout: 120000 });
+  await page.evaluate(() => {
+    // @ts-expect-error debug handle
+    const e = window.__chimeraEngine as Record<string, (...a: unknown[]) => void>;
+    for (const k of ["setSource", "setArtic", "gate"]) {
+      const f = e[k].bind(e);
+      e[k] = (...a: unknown[]) => void setTimeout(() => f(...a), 150);
+    }
+  });
+  await page.getByRole("button", { name: /^Play$/ }).click();
+  await page.waitForTimeout(15000);
+  const f = await page.evaluate(() => {
+    // @ts-expect-error debug handle
+    return window.__chimeraEngine.following as { lag: number | null; lead: number };
+  });
+  logs.push(`[follow] commands held back 150 ms: after 15 s the model is sent ${Math.round(f.lead * 1000)} ms early (the last lag heard: ${f.lag === null ? "none" : `${Math.round(f.lag * 1000)} ms`})`);
+  if (!(f.lead > 0.1 && f.lead < 0.3)) errors.push(`[follow] with commands held back 150 ms the model is sent ${Math.round(f.lead * 1000)} ms early: the delay was not measured and made up`);
+  await page.getByRole("button", { name: /^Stop$/ }).click();
+  await page.close();
+}
+
+// and the other way round: a device that plays the recording later than the playhead it reports
+// (here the playhead is reported 200 ms ahead), so the model is the early one. The lead could
+// not go below nothing, nor be read beyond 0.4 s, and such a device stayed out of time for good.
+{
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.on("console", (m) => m.type() === "error" && errors.push(`[follow-late] ${m.text()}`));
+  page.on("pageerror", (e) => errors.push(`[follow-late] pageerror: ${e.message}`));
+  await page.addInitScript(() => {
+    const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime")!;
+    Object.defineProperty(HTMLMediaElement.prototype, "currentTime", {
+      get(this: HTMLMediaElement) {
+        return d.get!.call(this) + 0.2;
+      },
+      set(this: HTMLMediaElement, v: number) {
+        d.set!.call(this, v);
+      },
+      configurable: true,
+    });
+  });
+  await page.goto(url, { waitUntil: "networkidle" });
+  await page.getByRole("radio", { name: "Analyze" }).click();
+  await page.getByRole("button", { name: /^Or try the demo$/ }).click();
+  await page.waitForFunction(() => document.querySelector(".s-time .screen-title")?.textContent?.trim() === "Recording", undefined, { timeout: 120000 });
+  await page.getByRole("button", { name: /^Play$/ }).click();
+  await page.waitForTimeout(16000);
+  const f = await page.evaluate(() => {
+    // @ts-expect-error debug handle
+    return window.__chimeraEngine.following as { lag: number | null; lead: number };
+  });
+  const shown = await page.locator(".an-sync-read").textContent();
+  logs.push(`[follow-late] the recording heard 200 ms late: after 16 s the model is sent ${Math.round(f.lead * 1000)} ms against the playhead; the screen says "${shown}"`);
+  if (!(f.lead < -0.1 && f.lead > -0.3)) errors.push(`[follow-late] with the recording 200 ms late the model's lead is ${Math.round(f.lead * 1000)} ms: it was not held back`);
+  if (!/late/.test(shown ?? "")) errors.push(`[follow-late] the screen does not say the model is held back ("${shown}")`);
+  // by hand: two steps earlier, and it stays there
+  await page.getByRole("button", { name: "Send the model earlier" }).click();
+  await page.getByRole("button", { name: "Send the model earlier" }).click();
+  const hand = await page.evaluate(() => {
+    // @ts-expect-error debug handle
+    return window.__chimeraEngine.following as { lead: number; byHand: boolean };
+  });
+  if (!hand.byHand || Math.abs(hand.lead - f.lead - 0.04) > 0.021) errors.push(`[follow-late] two steps earlier by hand gave ${Math.round(hand.lead * 1000)} ms from ${Math.round(f.lead * 1000)} ms (by hand: ${hand.byHand})`);
+  await page.getByRole("button", { name: /^Stop$/ }).click();
+  await page.close();
+}
+
 await browser.close();
 console.log("console errors:", errors.length ? "\n" + errors.join("\n") : "none");
 console.log(logs.filter((l) => /load|rate|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video|kept|no-tap|follow/i.test(l)).slice(0, 52).join("\n"));

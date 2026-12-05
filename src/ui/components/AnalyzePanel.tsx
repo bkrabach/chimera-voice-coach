@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store.ts";
 import { isSung, KIND, type VoiceTrack } from "../../analyze/analyze.ts";
 import { read } from "../../analyze/describe.ts";
-import { enterAnalyze, frameAt, leaveAnalyze, position, rematch, useAnalyze } from "../../analyze/store.ts";
+import { autoLead, enterAnalyze, frameAt, leaveAnalyze, nudgeLead, position, rematch, useAnalyze } from "../../analyze/store.ts";
+import { engine } from "../../audio/AudioEngine.ts";
 import { drawCallouts, mouthCaption } from "../../coach/callouts.ts";
 import type { PartId, ZoneId } from "../../coach/types.ts";
 import { V } from "../colors.ts";
@@ -142,6 +143,47 @@ function NowPanel() {
       <Meter name="Air" value={on ? t.breath[i] : null} color="var(--blue)" hint="Breathiness: hiss between the upper harmonics and a strong first harmonic. Set on trained singers' breathy singing against their straight tone." />
       <Meter name="Grit" value={on ? t.grit[i] : null} color="var(--red)" hint="Rattle between the low harmonics, or a second pitch under the note: rasp, growl, fry, distortion. Set on vocal fry and metal vocalists' distortion against ordinary singing. A very breathy voice can read part-way up it." />
       <p className="an-vib">{on ? (t.vibExtent[i] > 0 ? `Vibrato ${t.vibRate[i].toFixed(1)} per second, ±${Math.round(t.vibExtent[i])} cents` : "Straight tone") : " "}</p>
+      <ModelTiming />
+    </div>
+  );
+}
+
+/** why a stretch gave no reading of the model's timing, in a few words */
+const NO_READING: Record<string, string> = {
+  "too short a stretch": "listening",
+  "the recording's level is not moving": "recording too steady",
+  "the model's level is not moving": "model too steady",
+  "no shift lines them up": "no match",
+};
+
+/**
+ * When the model is sent, against the recording's playhead, on this device: what was last heard
+ * (measured while a recording plays), what is applied, and setting it by ear.
+ */
+function ModelTiming() {
+  const f = engine.following;
+  const ms = Math.round(f.lead * 1000), heard = f.lag === null ? null : Math.round(f.lag * 1000);
+  return (
+    <div
+      className="an-sync"
+      role="group"
+      aria-label="Model timing"
+      title="When the model voice is sent, against the recording's playhead, so that the two are heard together on this device. Auto: measured while a recording plays, from the recording's loudness and the model's, every five seconds. − and +: set it by ear, 20 ms at a time; it then stays where you put it until Auto."
+    >
+      <span className="an-sync-name">Model timing</span>
+      <Chip toggle={false} onClick={() => nudgeLead(-0.02)} aria-label="Send the model later">
+        −
+      </Chip>
+      <span className="an-sync-read">
+        <b>{ms === 0 ? "On the playhead" : `${Math.abs(ms)} ms ${ms > 0 ? "early" : "late"}`}</b>
+        <i>{heard === null ? (NO_READING[f.why] ?? "not read yet") : Math.abs(heard) < 8 ? "heard in time" : `heard ${Math.abs(heard)} ms ${heard > 0 ? "late" : "early"}`}</i>
+      </span>
+      <Chip toggle={false} onClick={() => nudgeLead(0.02)} aria-label="Send the model earlier">
+        +
+      </Chip>
+      <Chip on={!f.byHand} onClick={() => (f.byHand ? autoLead() : nudgeLead(0))} title="On: the timing is measured while a recording plays. Off: it stays where you set it.">
+        Auto
+      </Chip>
     </div>
   );
 }
@@ -236,7 +278,7 @@ function AnalyzeActions(props: { isolate: boolean; setIsolate: (v: boolean) => v
       </Chip>
       <Segmented<string> label="Speed" value={String(rate)} onChange={(v) => setRate(Number(v))} options={[{ value: "1", label: "100%" }, { value: "0.75", label: "75%" }, { value: "0.5", label: "50%" }]} />
       {hasFull && <Segmented<"vocal" | "full"> label="Hear" value={heard} onChange={setHeard} options={[{ value: "vocal", label: "Vocal" }, { value: "full", label: "Full track" }]} />}
-      <label className="an-mix" title="Left: the recording. Right: the synthesizer singing what was measured (vowels and pitch only: it does not say the words). In between, both.">
+      <label className="an-mix" title="Left: the recording. Right: the synthesizer singing what was measured (vowels and pitch only: it does not say the words). In between, both. Model timing, under Right now, keeps the two together on this device.">
         <span>Recording</span>
         <input type="range" min={0} max={1} step={0.01} value={mix} onChange={(e) => setMix(Number(e.target.value))} style={{ "--pos": `${mix * 100}%` } as React.CSSProperties} aria-label="Mix between the recording and the model voice" />
         <span>Model</span>

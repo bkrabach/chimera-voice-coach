@@ -67,6 +67,17 @@ export class AudioEngine {
   /** "close mic" chain: proximity bass, presence, compression (beatboxers cup the mic) */
   private micIn: AudioNode | null = null;
   private micOn = false;
+  /** the voice alone, ahead of its level and the room: what Analyze times against a recording */
+  voiceTap: AnalyserNode | null = null;
+  /** an output nothing is heard from, for nodes that only listen (a tap must lead somewhere to be run) */
+  quietOut: GainNode | null = null;
+  /**
+   * What Analyze knows of this device's timing (store.ts keeps it; here for the screen and the
+   * debug handle): how late the model was last heard against the recording (s), or why that
+   * could not be read; how far ahead of the playhead it is sent now on top of the engine's own
+   * leads (negative: held back); and whether that was set by hand.
+   */
+  following: { lag: number | null; why: string; lead: number; byHand: boolean } = { lag: null, why: "", lead: 0, byHand: false };
   /** how much of the voice is sent into the room (0: dry, as the engine makes it) */
   private room = 0;
   private roomSend: GainNode | null = null;
@@ -177,6 +188,16 @@ export class AudioEngine {
     const voice = ctx.createGain();
     this.voice = voice;
     node.connect(voice);
+    const voiceTap = ctx.createAnalyser();
+    voiceTap.fftSize = 2048;
+    node.connect(voiceTap);
+    this.voiceTap = voiceTap;
+    // a tap that leads nowhere may never be run by the browser: a silent way out for it
+    const quiet = ctx.createGain();
+    quiet.gain.value = 0;
+    quiet.connect(ctx.destination);
+    voiceTap.connect(quiet);
+    this.quietOut = quiet;
     voice.connect(this.micOn ? shelf : master);
     // a room for the voice: a send into a short reverb made here (roomImpulse). Dry until
     // something asks for it (Coach does: setRoom).

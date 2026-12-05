@@ -3252,6 +3252,54 @@ input[type="range"]::-moz-range-thumb {
   color: #9fbfd0 !important;
 }
 
+/* the model's timing against the recording: what is applied, what was last heard, and by hand */
+.an-sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* on a line of its own: beside the controls it pushed the last of them onto a second line */
+.an-sync-name {
+  flex-basis: 100%;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.an-sync .chip {
+  min-width: 30px;
+  padding: 5px 8px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+
+.an-sync-read {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 110px;
+  line-height: 1.2;
+}
+
+.an-sync-read b {
+  font-weight: 400;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: var(--amber);
+}
+
+.an-sync-read i {
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
 /* the songs kept in this browser: in the action bar a menu, on the empty screen a list */
 .an-saved-menu {
   display: inline-flex;

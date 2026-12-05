@@ -177,6 +177,43 @@ While a recording plays, `store.ts` sends the engine the posture and a source th
 same on the scales (`articAt`, `sourceAt`), so the head, the folds and the spectrum are the
 engine's own, and its voice can be faded in against the recording.
 
+### The model voice keeps time
+
+Blended with the recording (the Recording to Model slider), the engine sings what was measured,
+and it has to sing it when the recording does. Two things make it late.
+
+- **The engine answers slowly.** Its breath opens with a 25 ms time constant and closes with 70,
+  its pitch glides, its tongue and jaw travel. So it is sent what the recording is about to do
+  (`LEAD` in `src/analyze/follow.ts`: the posture 35 ms ahead, the source 25 ms). Driven with no
+  delay at all, the model's notes then start and stop within 5 ms of the recording's, its level
+  within 4, its pitch steps within 5, its vowels within 7 (`tests/follow.test.ts`; with the source
+  only 10 ms ahead, as it was, the notes were 15 ms late).
+- **The device adds its own delay** between the page sending a command and the audio thread
+  singing it, and it plays the recording itself a little before or after the playhead it
+  reports. In a desktop Chromium the two come to 10 to 25 ms; on an iPad the model was plainly
+  behind. It is measured, not guessed: while a recording plays, its loudness and the model's are
+  read at the same moments at the point where they are mixed, so whatever comes after (a
+  Bluetooth speaker) delays both alike, and `envelopeLag` finds the shift, up to 0.9 s either
+  way, that lines up where the notes start and stop. Sung to a beat the notes line up again a
+  beat away, so of the shifts that fit about as well as the best the smallest is taken. The
+  model is then sent that much earlier, or later (`keepTime` in `store.ts`), a reading every five
+  seconds: nearly all the way at once when it is far out, 0.4 of the way when it is close,
+  because one reading is good to about 20 ms. A stretch with nothing to time against (one held
+  note) gives no reading. The lead is kept per device.
+
+In a test browser: with every command held back 250 ms the lead settles near 300 ms; with the
+recording made the late one by 200 ms it settles near −170 ms; either way the lag then reads
+within about 25 ms. A first version could only send the model earlier, and read no further than
+0.4 s: on the iPad that tried it, it changed nothing.
+
+**Model timing**, under Right now, shows what is applied ("150 ms early") and what was last heard
+("heard 12 ms late", or why there was no reading), and − and + set it by ear, 20 ms at a time;
+set by hand it stays put until **Auto**. Slowed to 75 or 50 %, the same delay is less of the
+recording, and the leads are scaled. While the full track is heard there is no reading (its
+level is the band's), and the last lead stays. The automatic reading is not confirmed on an iPad:
+it was checked only in a Chromium with the delay put in, and on the one iPad that tried this
+version the timing was brought in by hand, with − (the model sent later).
+
 ### Songs kept in the browser
 
 Opening a song costs time: choosing the file, isolating the vocal from a full track (a minute or

@@ -12,6 +12,7 @@ import { DEFAULT_SOURCE, type HumanArtic, type VoiceSource } from "../wasm/engin
 import { KIND, type VoiceTrack } from "./analyze.ts";
 import type { Mark } from "./demo.ts";
 import { askWorker, nextId } from "./client.ts";
+import { articAt, envelopeLag, follow, frameAt, sourceAt as sourceOf, type LevelPair } from "./follow.ts";
 import { forgetSong, listSongs, loadSong, saveSong, songId, touchSong, TRACK_VERSION, type SavedSong, type SavedTrack } from "./library.ts";
 
 export type Status = "empty" | "working" | "ready" | "error";
@@ -76,6 +77,8 @@ interface Player {
 }
 const players: { vocal: Player | null; full: Player | null } = { vocal: null, full: null };
 let recGain: GainNode | null = null;
+/** the recording as it enters the mix, to time the model against (keepTime) */
+let recTap: AnalyserNode | null = null;
 let raf = 0;
 let entered = false;
 
@@ -105,6 +108,9 @@ function makePlayer(blob: Blob): Player {
   if (!recGain) {
     recGain = ctx.createGain();
     recGain.connect(engine.mixIn!);
+    recTap = ctx.createAnalyser();
+    recTap.fftSize = 2048;
+    if (engine.quietOut) recTap.connect(engine.quietOut);
   }
   const url = URL.createObjectURL(blob);
   const el = new Audio();
@@ -114,6 +120,7 @@ function makePlayer(blob: Blob): Player {
   (el as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true;
   const node = ctx.createMediaElementSource(el);
   node.connect(recGain);
+  node.connect(recTap!);
   return { el, node, url };
 }
 
@@ -209,59 +216,98 @@ async function present(id: number, vocal: Blob, full: Blob | null, kept: SavedTr
 // ------------------------------------------------------------------ driving the engine
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-/** piecewise-linear lookup */
-function table(x: number, pts: [number, number][]): number {
-  if (x <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) return pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * (x - pts[i - 1][0])) / (pts[i][0] - pts[i - 1][0]);
-  return pts[pts.length - 1][1];
-}
+
+/** a frame's source settings at this recording's loudness (follow.ts) */
+export const sourceAt = (t: VoiceTrack, i: number, loudDb: number = loud): Partial<VoiceSource> => sourceOf(t, i, loudDb);
+export { articAt, frameAt };
+
+// ------------------------------------------------------------------ keeping time on this device
 
 /**
- * The engine's source settings that read about the same on the scales as a frame does: the inverse
- * of what tools/coach-takes.ts and tools/analyze-calibrate.ts measure on the engine's own singing
- * (its falsetto, tension 0.05, reads drive 0.07; flow, 0.5, about 0.3 to 0.7; chest, 0.72, 0.83;
- * pressed, 0.95, 0.92; breathiness 0.5 reads air 0.65; distortion 0.36 reads grit 0.95). This is
- * the model voice imitating the recording, not a measurement of the singer's folds.
+ * Between a command sent here and the engine singing it, a device adds its own delay (the
+ * message to the audio thread, the size of its audio buffers), and it plays the recording
+ * itself a little before or after the playhead it reports. On a desktop the two come to 10 to
+ * 25 ms; on an iPad they were plain to hear. They are not guessed: while a recording plays, its
+ * loudness and the model's are read at the same moments, where they are mixed (so whatever
+ * comes after, a Bluetooth speaker included, delays both alike), and the model is sent that
+ * much earlier, or later. Learned once per device and kept. It can also be set by hand
+ * (`nudgeLead`), which holds it there until `autoLead`.
  */
-export function sourceAt(t: VoiceTrack, i: number, loudDb: number = loud): Partial<VoiceSource> {
-  const tension = table(t.press[i], [[0.05, 0.05], [0.3, 0.42], [0.55, 0.55], [0.85, 0.72], [0.95, 0.95]]);
-  const grit = t.grit[i];
-  return {
-    f0: t.f0[i],
-    glide: 0.012,
-    vibratoDepth: 0,
-    drift: 0,
-    fry: 0,
-    roughness: 0,
-    voiced: true,
-    tension,
-    brightness: 0.1 + 0.5 * t.press[i],
-    breathiness: 0.05 + 0.7 * t.breath[i],
-    distortion: grit > 0.4 ? 0.1 + 0.45 * grit : 0,
-    pressure: 5 + 8 * clamp01((t.level[i] - (loudDb - 28)) / 28) + 3 * t.press[i],
-  };
+const LEAD_STORE = "analyze.lead", HAND_STORE = "analyze.lead.byHand";
+const MIN_LEAD = -0.6, MAX_LEAD = 0.9;
+const within = (v: number) => Math.max(MIN_LEAD, Math.min(MAX_LEAD, v));
+const kept = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const keep2 = (): void => {
+  try {
+    localStorage.setItem(LEAD_STORE, lead.toFixed(3));
+    localStorage.setItem(HAND_STORE, byHand ? "1" : "");
+  } catch {
+    /* private mode: learned again next time */
+  }
+};
+let lead = Number.isFinite(Number(kept(LEAD_STORE))) ? within(Number(kept(LEAD_STORE))) : 0;
+let byHand = kept(HAND_STORE) === "1";
+let lastLag: number | null = null, lastWhy = "";
+const tell = (): void => {
+  engine.following = { lag: lastLag, why: lastWhy, lead, byHand };
+};
+tell();
+let levels: LevelPair[] = [];
+const tapA = new Float32Array(1024), tapB = new Float32Array(1024);
+const levelOf = (x: Float32Array): number => {
+  let s = 0;
+  for (let i = 0; i < x.length; i++) s += x[i] * x[i];
+  return 10 * Math.log10(s / x.length + 1e-12);
+};
+
+/** Move the model's timing by hand (s; positive: earlier). It stays where it is put until `autoLead`. */
+export function nudgeLead(by: number): void {
+  lead = within(lead + by);
+  byHand = true;
+  levels = [];
+  keep2();
+  tell();
 }
 
-/**
- * The posture drawn for a frame: the shape that gives its measured formants, with the twang funnel
- * narrowed by its ring and the false folds drawn in by its grit. Those two are how the model makes
- * ring and grit, drawn so the head shows them; the sound alone does not say how the singer made them.
- */
-export function articAt(t: VoiceTrack, i: number): Partial<HumanArtic> {
-  const a: Record<string, number> = {};
-  const nK = t.keys.length;
-  for (let k = 0; k < nK; k++) a[t.keys[k]] = t.artic[i * nK + k];
-  a.epilarynx = 0.12 + 0.78 * t.ring[i];
-  a.ventricular = 0.9 * t.grit[i];
-  a.velum = -0.15;
-  return a as Partial<HumanArtic>;
+/** Back to measuring the timing while a recording plays. */
+export function autoLead(): void {
+  byHand = false;
+  levels = [];
+  keep2();
+  tell();
 }
 
-/** the frame index at a time, inside the track */
-export const frameAt = (t: VoiceTrack, sec: number) => Math.max(0, Math.min(t.n - 1, Math.round(sec / t.hop)));
-
-/** the articulators take a few tens of ms to arrive: they are sent where the recording is about to be */
-const LOOK = 0.035;
+/** One reading of both loudnesses; every few seconds of them, move the lead by what they say. */
+function keepTime(): void {
+  const s = useAnalyze.getState();
+  // the full track's level is the band's, not the voice's: nothing to learn from it
+  if (!s.playing || s.heard !== "vocal" || !recTap || !engine.voiceTap) {
+    levels = [];
+    return;
+  }
+  recTap.getFloatTimeDomainData(tapA);
+  engine.voiceTap.getFloatTimeDomainData(tapB);
+  levels.push({ t: performance.now() / 1000, rec: levelOf(tapA), model: levelOf(tapB) });
+  if (levels[levels.length - 1].t - levels[0].t < 5) return;
+  const read = envelopeLag(levels);
+  levels = [];
+  lastLag = read.lag;
+  lastWhy = read.why;
+  // Within 8 ms is in time. Far out, nearly all the way at once; closer in, 0.4 of the way: one
+  // reading is good to about 20 ms (it leans on whether its notes mostly started or stopped), so
+  // close in it is averaged rather than followed. Set by hand, it is only reported.
+  if (read.lag !== null && !byHand && Math.abs(read.lag) >= 0.008) {
+    lead = within(lead + (Math.abs(read.lag) > 0.1 ? 0.9 : 0.4) * read.lag);
+    keep2();
+  }
+  tell();
+}
 
 function drive(): void {
   raf = requestAnimationFrame(drive);
@@ -281,11 +327,11 @@ function drive(): void {
       return;
     }
   }
-  const i = frameAt(t, now + LOOK);
-  if (t.artic.length) engine.setArtic(articAt(t, i), true);
-  const j = frameAt(t, now + 0.01);
-  if (t.f0[j] > 0 && t.shape[j] >= 0) {
-    engine.setSource(sourceAt(t, j));
+  keepTime();
+  const f = follow(t, now, loud, lead, s.rate);
+  if (f.artic) engine.setArtic(f.artic, true);
+  if (f.source) {
+    engine.setSource(f.source);
     engine.gate(s.playing ? 1 : 0);
   } else engine.gate(0);
 }
